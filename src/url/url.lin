@@ -1,0 +1,137 @@
+//! Pure Lin URL percent-encoding/decoding and query string utilities (native, js-web, wasm32-none).
+
+import std.strings
+
+/// Split result of a path with optional query string (`path` without `?`, `query` without leading `?`).
+pub struct UrlParts {
+	pub path: String
+	pub query: String
+}
+
+def UrlParts: Eq {
+	pub fun Eq(self, other: UrlParts) -> Bool {
+		self.path == other.path && self.query == other.query
+	}
+}
+
+fun IsUnreservedByte(b: U8) -> Bool {
+	b >= 65u8 && b <= 90u8 || b >= 97u8 && b <= 122u8 || b >= 48u8 && b <= 57u8 || b == 45u8 || b == 95u8 || b == 46u8 || b == 126u8
+}
+
+fun HexDigit(n: U8) -> U8 {
+	if n < 10u8 {
+		48u8 + n
+	} else {
+		55u8 + n
+	}
+}
+
+fun ParseHexByte(b: U8) -> ?U8 {
+	if b >= 48u8 && b <= 57u8 { return .Some(b - 48u8) }
+	if b >= 65u8 && b <= 70u8 { return .Some(b - 55u8) }
+	if b >= 97u8 && b <= 102u8 { return .Some(b - 87u8) }
+	.None
+}
+
+/// Percent-encodes a URL component (RFC 3986 unreserved characters are preserved).
+pub fun EncodeComponent(s: String) -> String {
+	var sb = StringBuilder.New()
+	let n = s.Len()
+	for i in 0..n {
+		let b = s.ByteAt(i)
+		if IsUnreservedByte(b) {
+			sb.AppendByte(b)
+		} else {
+			sb.AppendByte(37u8)
+			sb.AppendByte(HexDigit(b >> 4u8 & 15u8))
+			sb.AppendByte(HexDigit(b & 15u8))
+		}
+	}
+	sb.Build()
+}
+
+/// Decodes percent-encoded `%XX` sequences in `s`.
+pub fun DecodeComponent(s: String) -> String {
+	var sb = StringBuilder.New()
+	let n = s.Len()
+	var i = 0
+	for i < n {
+		let b = s.ByteAt(i)
+		if b == 37u8 && i + 2 < n {
+			let hi = ParseHexByte(s.ByteAt(i + 1))
+			let lo = ParseHexByte(s.ByteAt(i + 2))
+			match hi {
+				.Some(h) => {
+					match lo {
+						.Some(l) => {
+							sb.AppendByte(h << 4u8 | l)
+							i += 3
+							continue
+						}
+						.None => {}
+					}
+				}
+				.None => {}
+			}
+		}
+		sb.AppendByte(b)
+		i += 1
+	}
+	sb.Build()
+}
+
+fun DecodeQueryPart(s: String) -> String {
+	DecodeComponent(s.Replace("+", " "))
+}
+
+/// Parses a URL query string (with or without leading `?`) into a key-value `Map`.
+pub fun ParseQuery(query: String) -> Map[String, String] {
+	var out = Map[String, String].New()
+	var raw = query
+	if raw.StartsWith("?") {
+		raw = raw.Slice(1, raw.Len())
+	}
+	if raw == "" { return out }
+	let pairs = raw.Split("&")
+	for i in 0..pairs.Len() {
+		if let .Some(pair) = pairs.Get(i) {
+			if pair == "" { continue }
+			let eq = pair.IndexOf("=")
+			if eq < 0 {
+				out.Set(DecodeQueryPart(pair), "")
+			} else {
+				let k = DecodeQueryPart(pair.Slice(0, eq))
+				let v = DecodeQueryPart(pair.Slice(eq + 1, pair.Len()))
+				out.Set(k, v)
+			}
+		}
+	}
+	out
+}
+
+/// Serializes `params` into a deterministic percent-encoded query string (without leading `?`).
+pub fun BuildQuery(params: Map[String, String]) -> String {
+	var keys = params.Keys()
+	keys.Sort()
+	var sb = StringBuilder.New()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(v) = params.Get(k) {
+				if sb.Len() > 0 {
+					sb.Append("&")
+				}
+				sb.Append(EncodeComponent(k))
+				sb.Append("=")
+				sb.Append(EncodeComponent(v))
+			}
+		}
+	}
+	sb.Build()
+}
+
+/// Splits a raw path/URL suffix (e.g. `"/users?page=2&sort=asc"`) into `path` and `query`.
+pub fun SplitPathAndQuery(raw: String) -> UrlParts {
+	let qIdx = raw.IndexOf("?")
+	if qIdx < 0 { return UrlParts{ path: raw; query: "" } }
+	UrlParts{ path: raw.Slice(0, qIdx); query: raw.Slice(qIdx + 1, raw.Len()) }
+}

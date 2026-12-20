@@ -49,6 +49,10 @@ fun implRequest(_method: String, url: String, _body: String, cb: (FetchResponse)
 	FetchId{ raw: id }
 }
 
+fun implRequestWithHeaders(method: String, url: String, _headers: Map[String, String], body: String, _timeoutMs: I32, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest(method, url, body, cb)
+}
+
 fun implAbort(_id: FetchId) {
 }
 

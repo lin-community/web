@@ -7,6 +7,9 @@ import web.bridge
 @Extern("__lin_web_fetch_request")
 fun host_fetch_request(id: I32, mPtr: *U8, mLen: I32, uPtr: *U8, uLen: I32, bPtr: *U8, bLen: I32)
 
+@Extern("__lin_web_fetch_request_ex")
+fun host_fetch_request_ex(id: I32, mPtr: *U8, mLen: I32, uPtr: *U8, uLen: I32, hPtr: *U8, hLen: I32, bPtr: *U8, bLen: I32, timeoutMs: I32)
+
 @Extern("__lin_web_fetch_abort")
 fun host_fetch_abort(id: I32)
 
@@ -67,6 +70,36 @@ fun implRequest(method: String, url: String, body: String, cb: (FetchResponse) -
 	st.activeCount += 1
 	fixed (method, url, body) {
 		host_fetch_request(id, method.AsPtr(), method.Len() as I32, url.AsPtr(), url.Len() as I32, body.AsPtr(), body.Len() as I32)
+	}
+	FetchId{ raw: id }
+}
+
+fun EncodeHeaders(headers: Map[String, String]) -> String {
+	var sb = StringBuilder.New()
+	let keys = headers.Keys()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(v) = headers.Get(k) {
+				sb.Append(k)
+				sb.Append("\n")
+				sb.Append(v)
+				sb.Append("\n")
+			}
+		}
+	}
+	sb.Build()
+}
+
+fun implRequestWithHeaders(method: String, url: String, headers: Map[String, String], body: String, timeoutMs: I32, cb: (FetchResponse) -> Unit) -> FetchId {
+	let st = EnsureBrowserFetch()
+	let id = st.nextId
+	st.nextId += 1i32
+	let entry = box BrowserFetchEntry{ id: id; cb: cb; active: true }
+	st.entries.Set(id, entry)
+	st.activeCount += 1
+	let hdrs = EncodeHeaders(headers)
+	fixed (method, url, hdrs, body) {
+		host_fetch_request_ex(id, method.AsPtr(), method.Len() as I32, url.AsPtr(), url.Len() as I32, hdrs.AsPtr(), hdrs.Len() as I32, body.AsPtr(), body.Len() as I32, timeoutMs)
 	}
 	FetchId{ raw: id }
 }

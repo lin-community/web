@@ -241,6 +241,66 @@ pub fun ClipboardReadText() -> String {
 	implClipboardReadText()
 }
 
+/// Sets `document.title`.
+pub fun SetTitle(title: String) {
+	implSetTitle(title)
+}
+
+/// Gets `document.title`.
+pub fun GetTitle() -> String {
+	implGetTitle()
+}
+
+/// Returns `window.innerWidth`.
+pub fun InnerWidth() -> F64 {
+	implInnerWidth()
+}
+
+/// Returns `window.innerHeight`.
+pub fun InnerHeight() -> F64 {
+	implInnerHeight()
+}
+
+/// Sets the mock viewport size in headless mode.
+pub fun SetViewportSize(w: F64, h: F64) {
+	implSetViewportSize(w, h)
+}
+
+/// Evaluates `window.matchMedia(query).matches`.
+pub fun MatchMedia(query: String) -> Bool {
+	implMatchMedia(query)
+}
+
+/// Subscribes to `matchMedia(query)` change events, returning an `EventId` for `OffMediaChange`.
+pub fun OnMediaChange(query: String, cb: (Bool) -> Unit) -> dom.EventId {
+	implOnMediaChange(query, cb)
+}
+
+/// Unregisters a `matchMedia` change listener.
+pub fun OffMediaChange(id: dom.EventId) {
+	implOffMediaChange(id)
+}
+
+/// Returns the number of currently active `matchMedia` listeners.
+pub fun ActiveMediaListenerCount() -> I64 {
+	implActiveMediaListenerCount()
+}
+
+/// Programmatically updates a media query state and fires matching listeners (headless helper).
+pub fun DispatchMediaChange(query: String, matches: Bool) {
+	implDispatchMediaChange(query, matches)
+}
+
+/// Triggers a browser text file download (or records the filename in headless mode).
+pub fun DownloadText(filename: String, content: String, mimeType: String) {
+	implDownloadText(filename, content, mimeType)
+}
+
+/// Returns the list of downloaded filenames recorded in headless mode.
+pub fun DownloadedFiles() -> List[String] {
+	implDownloadedFiles()
+}
+
 /// Logs a message to the console.
 pub fun ConsoleLog(msg: String) {
 	implConsoleLog(msg)

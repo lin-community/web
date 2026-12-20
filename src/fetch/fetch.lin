@@ -50,6 +50,26 @@ pub fun Post(url: String, body: String, cb: (FetchResponse) -> Unit) -> FetchId 
 	implRequest("POST", url, body, cb)
 }
 
+/// Sends an HTTP PUT request with a string body.
+pub fun Put(url: String, body: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest("PUT", url, body, cb)
+}
+
+/// Sends an HTTP PATCH request with a string body.
+pub fun Patch(url: String, body: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest("PATCH", url, body, cb)
+}
+
+/// Sends an HTTP DELETE request.
+pub fun Delete(url: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest("DELETE", url, "", cb)
+}
+
+/// Sends an HTTP request with custom headers and an optional timeout in milliseconds (`<= 0` disables timeout).
+pub fun RequestWithHeaders(method: String, url: String, headers: Map[String, String], body: String, timeoutMs: I32, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequestWithHeaders(method, url, headers, body, timeoutMs, cb)
+}
+
 /// Aborts an in-flight fetch request.
 pub fun Abort(id: FetchId) {
 	implAbort(id)

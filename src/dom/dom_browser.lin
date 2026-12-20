@@ -7,6 +7,9 @@ import web.bridge
 @Extern("__lin_web_dom_body")
 fun host_dom_body() -> I32
 
+@Extern("__lin_web_dom_head")
+fun host_dom_head() -> I32
+
 @Extern("__lin_web_dom_get_by_id")
 fun host_dom_get_by_id(ptr: *U8, len: I32) -> I32
 
@@ -119,7 +122,7 @@ fun host_dom_focus(nodeId: I32)
 fun host_dom_blur(nodeId: I32)
 
 @Extern("__lin_web_dom_listen")
-fun host_dom_listen(nodeId: I32, tPtr: *U8, tLen: I32, listenerId: I32)
+fun host_dom_listen(nodeId: I32, tPtr: *U8, tLen: I32, listenerId: I32, preventDefault: I32, stopPropagation: I32)
 
 @Extern("__lin_web_dom_unlisten")
 fun host_dom_unlisten(listenerId: I32)
@@ -148,6 +151,18 @@ fun host_dom_observe_resize(nodeId: I32, obsId: I32)
 @Extern("__lin_web_dom_unobserve_resize")
 fun host_dom_unobserve_resize(obsId: I32)
 
+@Extern("__lin_web_dom_observe_intersection")
+fun host_dom_observe_intersection(nodeId: I32, obsId: I32)
+
+@Extern("__lin_web_dom_unobserve_intersection")
+fun host_dom_unobserve_intersection(obsId: I32)
+
+@Extern("__lin_web_dom_event_num")
+fun host_dom_event_num(idx: I32) -> F64
+
+@Extern("__lin_web_dom_event_int")
+fun host_dom_event_int(idx: I32) -> I32
+
 @Extern("__lin_web_dom_tag_name")
 fun host_dom_tag_name(nodeId: I32) -> I32
 
@@ -173,13 +188,22 @@ struct BrowserResizeObserver {
 	active: Bool
 }
 
+struct BrowserIntersectionObserver {
+	id: I32
+	cb: (Bool, F64) -> Unit
+	active: Bool
+}
+
 struct BrowserDomState {
 	nextEventId: I32
 	nextResizeId: I32
+	nextInterId: I32
 	listeners: Map[I32, ^BrowserListener]
 	activeCount: I64
 	resizeObservers: Map[I32, ^BrowserResizeObserver]
 	activeResizeCount: I64
+	intersectionObservers: Map[I32, ^BrowserIntersectionObserver]
+	activeInterCount: I64
 }
 
 unsafe var gBrowserDom: ?^BrowserDomState = .None
@@ -191,13 +215,27 @@ fun EnsureBrowserDom() -> ^BrowserDomState {
 	let st = box BrowserDomState{
 		nextEventId: 1i32
 		nextResizeId: 1i32
+		nextInterId: 1i32
 		listeners: Map[I32, ^BrowserListener].New()
 		activeCount: 0
 		resizeObservers: Map[I32, ^BrowserResizeObserver].New()
 		activeResizeCount: 0
+		intersectionObservers: Map[I32, ^BrowserIntersectionObserver].New()
+		activeInterCount: 0
 	}
 	gBrowserDom = .Some(st)
 	st
+}
+
+@Export("__lin_web_dispatch_intersection")
+pub fun DispatchBrowserIntersection(obsId: I32, isIntersecting: I32, ratio: F64) {
+	let st = EnsureBrowserDom()
+	if let .Some(entry) = st.intersectionObservers.Get(obsId) {
+		if entry.active {
+			let f = entry.cb
+			f(isIntersecting != 0i32, ratio)
+		}
+	}
 }
 
 @Export("__lin_web_dispatch_resize")
@@ -222,6 +260,10 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 	let value = bridge.PullStringSlot(0i32, valueLen)
 	let key = bridge.PullStringSlot(1i32, keyLen)
 	let eventType = bridge.PullStringSlot(2i32, typeLen)
+	let clientX = host_dom_event_num(0i32)
+	let clientY = host_dom_event_num(1i32)
+	let button = host_dom_event_int(0i32)
+	let mods = host_dom_event_int(1i32)
 	if let .Some(entry) = st.listeners.Get(listenerId) {
 		if entry.active {
 			let cb = entry.handler
@@ -231,6 +273,13 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 				value: value
 				checked: checked != 0i32
 				key: key
+				clientX: clientX
+				clientY: clientY
+				button: button
+				ctrlKey: mods & 1i32 != 0i32
+				shiftKey: mods & 2i32 != 0i32
+				altKey: mods & 4i32 != 0i32
+				metaKey: mods & 8i32 != 0i32
 			})
 		}
 	}
@@ -238,6 +287,10 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 
 fun implDocumentBody() -> NodeId {
 	NodeId{ raw: host_dom_body() }
+}
+
+fun implDocumentHead() -> NodeId {
+	NodeId{ raw: host_dom_head() }
 }
 
 fun implGetElementById(id: String) -> ?NodeId {
@@ -442,7 +495,7 @@ fun implBlur(node: NodeId) {
 	host_dom_blur(node.raw)
 }
 
-fun implListen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
+fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
 	if !node.IsValid() { return EventId.Invalid() }
 	let st = EnsureBrowserDom()
 	let id = st.nextEventId
@@ -455,8 +508,10 @@ fun implListen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> Eve
 	}
 	st.listeners.Set(id, entry)
 	st.activeCount += 1
+	let pd = if preventDefault { 1i32 } else { 0i32 }
+	let sp = if stopPropagation { 1i32 } else { 0i32 }
 	fixed (eventType) {
-		host_dom_listen(node.raw, eventType.AsPtr(), eventType.Len() as I32, id)
+		host_dom_listen(node.raw, eventType.AsPtr(), eventType.Len() as I32, id, pd, sp)
 	}
 	EventId{ raw: id }
 }
@@ -553,6 +608,38 @@ fun implActiveResizeObserverCount() -> I64 {
 }
 
 fun implDispatchResize(_node: NodeId, _rect: Rect) {
+}
+
+fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
+	if !node.IsValid() { return EventId.Invalid() }
+	let st = EnsureBrowserDom()
+	let id = st.nextInterId
+	st.nextInterId += 1i32
+	let entry = box BrowserIntersectionObserver{ id: id; cb: cb; active: true }
+	st.intersectionObservers.Set(id, entry)
+	st.activeInterCount += 1
+	host_dom_observe_intersection(node.raw, id)
+	EventId{ raw: id }
+}
+
+fun implUnobserveIntersection(id: EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserDom()
+	if let .Some(entry) = st.intersectionObservers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeInterCount -= 1
+		}
+		_ = st.intersectionObservers.Delete(id.raw)
+	}
+	host_dom_unobserve_intersection(id.raw)
+}
+
+fun implActiveIntersectionObserverCount() -> I64 {
+	EnsureBrowserDom().activeInterCount
+}
+
+fun implDispatchIntersection(_node: NodeId, _isIntersecting: Bool, _ratio: F64) {
 }
 
 fun implTagName(node: NodeId) -> String {

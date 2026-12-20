@@ -36,6 +36,8 @@ struct ListenerEntry {
 	id: I32
 	nodeId: I32
 	eventType: String
+	preventDefault: Bool
+	stopPropagation: Bool
 	handler: (Event) -> Unit
 	active: Bool
 }
@@ -47,16 +49,27 @@ struct ResizeObserverEntry {
 	active: Bool
 }
 
+struct IntersectionObserverEntry {
+	id: I32
+	nodeId: I32
+	cb: (Bool, F64) -> Unit
+	active: Bool
+}
+
 struct DomState {
 	nextNodeId: I32
 	nextEventId: I32
 	nextResizeId: I32
+	nextInterId: I32
 	bodyId: I32
+	headId: I32
 	nodes: Map[I32, ^DomNode]
 	listeners: Map[I32, ^ListenerEntry]
 	activeListenerCount: I64
 	resizeObservers: Map[I32, ^ResizeObserverEntry]
 	activeResizeCount: I64
+	intersectionObservers: Map[I32, ^IntersectionObserverEntry]
+	activeInterCount: I64
 }
 
 unsafe var gDom: ?^DomState = .None
@@ -66,15 +79,19 @@ fun EnsureDom() -> ^DomState {
 		return st
 	}
 	let st = box DomState{
-		nextNodeId: 2i32
+		nextNodeId: 3i32
 		nextEventId: 1i32
 		nextResizeId: 1i32
+		nextInterId: 1i32
 		bodyId: 1i32
+		headId: 2i32
 		nodes: Map[I32, ^DomNode].New()
 		listeners: Map[I32, ^ListenerEntry].New()
 		activeListenerCount: 0
 		resizeObservers: Map[I32, ^ResizeObserverEntry].New()
 		activeResizeCount: 0
+		intersectionObservers: Map[I32, ^IntersectionObserverEntry].New()
+		activeInterCount: 0
 	}
 	let body = box DomNode{
 		id: 1i32
@@ -101,7 +118,33 @@ fun EnsureDom() -> ^DomState {
 		height: 0.0
 	}
 	}
+	let head = box DomNode{
+		id: 2i32
+		kind: .Element
+		tag: "head"
+		text: ""
+		parent: 0i32
+		children: List[I32].New()
+		attrOrder: List[String].New()
+		attrs: Map[String, String].New()
+		classes: List[String].New()
+		styleOrder: List[String].New()
+		styles: Map[String, String].New()
+		value: ""
+		hasValue: false
+		checked: false
+		disabled: false
+		rawInnerHtml: ""
+		hasRawInnerHtml: false
+		rect: Rect{
+		x: 0.0
+		y: 0.0
+		width: 0.0
+		height: 0.0
+	}
+	}
 	st.nodes.Set(1i32, body)
+	st.nodes.Set(2i32, head)
 	gDom = .Some(st)
 	st
 }
@@ -267,6 +310,11 @@ fun implDocumentBody() -> NodeId {
 	NodeId{ raw: st.bodyId }
 }
 
+fun implDocumentHead() -> NodeId {
+	let st = EnsureDom()
+	NodeId{ raw: st.headId }
+}
+
 fun FindById(st: ^DomState, n: ^DomNode, targetId: String) -> ?NodeId {
 	match n.kind {
 		.Element => {
@@ -292,7 +340,12 @@ fun implGetElementById(id: String) -> ?NodeId {
 	let st = EnsureDom()
 	if id == "" { return .None }
 	if let .Some(body) = st.nodes.Get(st.bodyId) {
-		return FindById(st, body, id)
+		if let .Some(found) = FindById(st, body, id) {
+			return .Some(found)
+		}
+	}
+	if let .Some(head) = st.nodes.Get(st.headId) {
+		return FindById(st, head, id)
 	}
 	.None
 }
@@ -710,7 +763,7 @@ fun implFocus(_node: NodeId) {
 fun implBlur(_node: NodeId) {
 }
 
-fun implListen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
+fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
 	let st = EnsureDom()
 	if !node.IsValid() { return EventId.Invalid() }
 	let id = st.nextEventId
@@ -719,6 +772,8 @@ fun implListen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> Eve
 		id: id
 		nodeId: node.raw
 		eventType: eventType
+		preventDefault: preventDefault
+		stopPropagation: stopPropagation
 		handler: handler
 		active: true
 	}
@@ -781,17 +836,21 @@ fun implDispatchEvent(node: NodeId, event: Event) {
 			}
 		}
 		ids.Sort()
+		var stopped = false
 		for i in 0..ids.Len() {
 			if let .Some(k) = ids.Get(i) {
 				if let .Some(entry) = st.listeners.Get(k) {
 					if entry.active {
+						if entry.stopPropagation {
+							stopped = true
+						}
 						let cb = entry.handler
 						cb(event)
 					}
 				}
 			}
 		}
-		if !bubbles { break }
+		if !bubbles || stopped { break }
 		match st.nodes.Get(cur) {
 			.Some(n) => {
 				cur = n.parent
@@ -1040,6 +1099,64 @@ fun implDispatchResize(node: NodeId, rect: Rect) {
 				if entry.active {
 					let f = entry.cb
 					f(rect)
+				}
+			}
+		}
+	}
+}
+
+fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
+	let st = EnsureDom()
+	if !node.IsValid() { return EventId.Invalid() }
+	let id = st.nextInterId
+	st.nextInterId += 1i32
+	let entry = box IntersectionObserverEntry{
+		id: id
+		nodeId: node.raw
+		cb: cb
+		active: true
+	}
+	st.intersectionObservers.Set(id, entry)
+	st.activeInterCount += 1
+	EventId{ raw: id }
+}
+
+fun implUnobserveIntersection(id: EventId) {
+	let st = EnsureDom()
+	if id.raw <= 0i32 { return }
+	if let .Some(entry) = st.intersectionObservers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeInterCount -= 1
+		}
+		_ = st.intersectionObservers.Delete(id.raw)
+	}
+}
+
+fun implActiveIntersectionObserverCount() -> I64 {
+	EnsureDom().activeInterCount
+}
+
+fun implDispatchIntersection(node: NodeId, isIntersecting: Bool, ratio: F64) {
+	let st = EnsureDom()
+	var ids = List[I32].New()
+	let keys = st.intersectionObservers.Keys()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.intersectionObservers.Get(k) {
+				if entry.active && entry.nodeId == node.raw {
+					ids.Push(k)
+				}
+			}
+		}
+	}
+	ids.Sort()
+	for i in 0..ids.Len() {
+		if let .Some(k) = ids.Get(i) {
+			if let .Some(entry) = st.intersectionObservers.Get(k) {
+				if entry.active {
+					let f = entry.cb
+					f(isIntersecting, ratio)
 				}
 			}
 		}

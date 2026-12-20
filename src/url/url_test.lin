@@ -1,0 +1,23 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestUrlEncodeDecodeAndQuery(t: ^testing.Test) {
+	t.Equal(EncodeComponent("hello world/a&b=c"), "hello%20world%2Fa%26b%3Dc")
+	t.Equal(DecodeComponent("hello%20world%2Fa%26b%3Dc"), "hello world/a&b=c")
+	t.Equal(EncodeComponent("abc-_.~123"), "abc-_.~123")
+
+	let parsed = ParseQuery("?q=lin+lang&page=2&tag=a%26b")
+	t.Equal(parsed.Get("q"), .Some("lin lang"))
+	t.Equal(parsed.Get("page"), .Some("2"))
+	t.Equal(parsed.Get("tag"), .Some("a&b"))
+
+	var params = Map[String, String].New()
+	params.Set("b", "2")
+	params.Set("a", "hello world")
+	t.Equal(BuildQuery(params), "a=hello%20world&b=2")
+
+	t.Equal(SplitPathAndQuery("/todos?filter=active&sort=asc"), UrlParts{ path: "/todos"; query: "filter=active&sort=asc" })
+	t.Equal(SplitPathAndQuery("/todos"), UrlParts{ path: "/todos"; query: "" })
+}

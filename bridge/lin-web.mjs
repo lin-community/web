@@ -49,8 +49,14 @@ export function createWebBridge(options = {}) {
   const listeners = new Map()
   /** @type {Map<number, ResizeObserver>} */
   const resizeObservers = new Map()
+  /** @type {Map<number, IntersectionObserver>} */
+  const intersectionObservers = new Map()
   /** @type {number[]} */
   let stagedRect = [0, 0, 0, 0]
+  /** @type {number[]} */
+  let stagedEventNums = [0, 0]
+  /** @type {number[]} */
+  let stagedEventInts = [0, 0]
   /** @type {Map<number, any>} */
   const timers = new Map()
   /** @type {Map<number, number>} */
@@ -59,6 +65,8 @@ export function createWebBridge(options = {}) {
   const hashListeners = new Map()
   /** @type {Map<number, EventListener>} */
   const popStateListeners = new Map()
+  /** @type {Map<number, { mql: MediaQueryList, fn: EventListener }>} */
+  const mediaListeners = new Map()
   let cachedClipboard = ''
 
   let nextCanvasId = 1
@@ -133,6 +141,10 @@ export function createWebBridge(options = {}) {
     // --- DOM ---
     __lin_web_dom_body() {
       return internNode(getBody())
+    },
+
+    __lin_web_dom_head() {
+      return internNode(doc ? doc.head : null)
     },
 
     __lin_web_dom_get_by_id(ptr, len) {
@@ -370,14 +382,27 @@ export function createWebBridge(options = {}) {
       if (el && typeof el.blur === 'function') el.blur()
     },
 
-    __lin_web_dom_listen(nodeId, tPtr, tLen, listenerId) {
+    __lin_web_dom_event_num(idx) {
+      return stagedEventNums[Number(idx)] ?? 0
+    },
+
+    __lin_web_dom_event_int(idx) {
+      return stagedEventInts[Number(idx)] ?? 0
+    },
+
+    __lin_web_dom_listen(nodeId, tPtr, tLen, listenerId, preventDefault, stopPropagation) {
       const node = getNode(nodeId)
       if (!node || typeof node.addEventListener !== 'function') return
       const eventType = readStr(tPtr, tLen)
       const lid = Number(listenerId)
+      const doPrevent = Boolean(preventDefault) || eventType === 'submit'
+      const doStop = Boolean(stopPropagation)
       const fn = (e) => {
-        if (eventType === 'submit' && typeof e.preventDefault === 'function') {
+        if (doPrevent && typeof e.preventDefault === 'function') {
           e.preventDefault()
+        }
+        if (doStop && typeof e.stopPropagation === 'function') {
+          e.stopPropagation()
         }
         if (!mod || typeof mod.__lin_web_dispatch_event !== 'function') return
         const target = e.target
@@ -385,6 +410,12 @@ export function createWebBridge(options = {}) {
         const valStr = (target && typeof target.value === 'string') ? target.value : ''
         const checked = (target && typeof target.checked === 'boolean' && target.checked) ? 1 : 0
         const keyStr = typeof e.key === 'string' ? e.key : ''
+        stagedEventNums = [
+          typeof e.clientX === 'number' ? e.clientX : 0,
+          typeof e.clientY === 'number' ? e.clientY : 0
+        ]
+        const mods = (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0)
+        stagedEventInts = [typeof e.button === 'number' ? e.button : 0, mods]
         const valLen = stageStr(0, valStr)
         const keyLen = stageStr(1, keyStr)
         const typeLen = stageStr(2, e.type || eventType)
@@ -464,6 +495,29 @@ export function createWebBridge(options = {}) {
       if (!obs) return
       obs.disconnect()
       resizeObservers.delete(oid)
+    },
+
+    __lin_web_dom_observe_intersection(nodeId, obsId) {
+      const n = getNode(nodeId)
+      const oid = Number(obsId)
+      const IO = win.IntersectionObserver ?? globalThis.IntersectionObserver
+      if (!n || typeof IO !== 'function') return
+      const obs = new IO((entries) => {
+        if (!mod || typeof mod.__lin_web_dispatch_intersection !== 'function') return
+        const entry = entries[entries.length - 1]
+        if (!entry) return
+        mod.__lin_web_dispatch_intersection(oid, entry.isIntersecting ? 1 : 0, entry.intersectionRatio ?? 0)
+      })
+      obs.observe(n)
+      intersectionObservers.set(oid, obs)
+    },
+
+    __lin_web_dom_unobserve_intersection(obsId) {
+      const oid = Number(obsId)
+      const obs = intersectionObservers.get(oid)
+      if (!obs) return
+      obs.disconnect()
+      intersectionObservers.delete(oid)
     },
 
     __lin_web_dom_tag_name(nodeId) {
@@ -691,6 +745,68 @@ export function createWebBridge(options = {}) {
       return stageStr(0, cachedClipboard)
     },
 
+    __lin_web_win_set_title(ptr, len) {
+      if (doc) doc.title = readStr(ptr, len)
+    },
+
+    __lin_web_win_get_title() {
+      return stageStr(0, doc ? (doc.title ?? '') : '')
+    },
+
+    __lin_web_win_inner_width() {
+      return typeof win.innerWidth === 'number' ? win.innerWidth : 0
+    },
+
+    __lin_web_win_inner_height() {
+      return typeof win.innerHeight === 'number' ? win.innerHeight : 0
+    },
+
+    __lin_web_win_match_media(ptr, len) {
+      if (typeof win.matchMedia !== 'function') return 0
+      return win.matchMedia(readStr(ptr, len)).matches ? 1 : 0
+    },
+
+    __lin_web_win_on_media_change(listenerId, ptr, len) {
+      const lid = Number(listenerId)
+      if (typeof win.matchMedia !== 'function') return
+      const mql = win.matchMedia(readStr(ptr, len))
+      const fn = (e) => {
+        if (mod && typeof mod.__lin_web_dispatch_media === 'function') {
+          mod.__lin_web_dispatch_media(lid, e.matches ? 1 : 0)
+        }
+      }
+      mediaListeners.set(lid, { mql, fn })
+      if (typeof mql.addEventListener === 'function') mql.addEventListener('change', fn)
+      else if (typeof mql.addListener === 'function') mql.addListener(fn)
+    },
+
+    __lin_web_win_off_media_change(listenerId) {
+      const lid = Number(listenerId)
+      const entry = mediaListeners.get(lid)
+      if (!entry) return
+      if (typeof entry.mql.removeEventListener === 'function') entry.mql.removeEventListener('change', entry.fn)
+      else if (typeof entry.mql.removeListener === 'function') entry.mql.removeListener(entry.fn)
+      mediaListeners.delete(lid)
+    },
+
+    __lin_web_win_download_text(fPtr, fLen, cPtr, cLen, mPtr, mLen) {
+      if (!doc || typeof Blob !== 'function' || typeof URL?.createObjectURL !== 'function') return
+      const filename = readStr(fPtr, fLen)
+      const content = readStr(cPtr, cLen)
+      const mimeType = readStr(mPtr, mLen) || 'text/plain;charset=utf-8'
+      const blob = new Blob([content], { type: mimeType })
+      const url = URL.createObjectURL(blob)
+      const a = doc.createElement('a')
+      a.href = url
+      a.download = filename
+      a.style.display = 'none'
+      const body = getBody()
+      if (body) body.appendChild(a)
+      a.click()
+      if (body && a.parentNode === body) body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+
     __lin_web_win_console_log(ptr, len) {
       console.log(readStr(ptr, len))
     },
@@ -783,6 +899,51 @@ export function createWebBridge(options = {}) {
         ctrl.abort()
         fetches.delete(fid)
       }
+    },
+
+    __lin_web_fetch_request_ex(id, mPtr, mLen, uPtr, uLen, hPtr, hLen, bPtr, bLen, timeoutMs) {
+      const fid = Number(id)
+      const method = readStr(mPtr, mLen)
+      const url = readStr(uPtr, uLen)
+      const hdrRaw = readStr(hPtr, hLen)
+      const body = readStr(bPtr, bLen)
+      const ms = Number(timeoutMs)
+      const headers = {}
+      if (hdrRaw) {
+        const lines = hdrRaw.split('\n')
+        for (let i = 0; i + 1 < lines.length; i += 2) {
+          if (lines[i]) headers[lines[i]] = lines[i + 1]
+        }
+      }
+      const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+      if (ctrl) fetches.set(fid, ctrl)
+      let timeoutHandle = null
+      if (ctrl && ms > 0) {
+        timeoutHandle = setTimeout(() => ctrl.abort(), ms)
+      }
+      const init = { method, headers }
+      if (ctrl) init.signal = ctrl.signal
+      if (body && method !== 'GET' && method !== 'HEAD') init.body = body
+      fetch(url, init)
+        .then(async (res) => {
+          if (timeoutHandle !== null) clearTimeout(timeoutHandle)
+          const text = await res.text()
+          fetches.delete(fid)
+          if (mod && typeof mod.__lin_web_dispatch_fetch === 'function') {
+            const bodyLen = stageStr(0, text)
+            const errLen = stageStr(1, '')
+            mod.__lin_web_dispatch_fetch(fid, res.status, res.ok ? 1 : 0, bodyLen, errLen)
+          }
+        })
+        .catch((err) => {
+          if (timeoutHandle !== null) clearTimeout(timeoutHandle)
+          fetches.delete(fid)
+          if (mod && typeof mod.__lin_web_dispatch_fetch === 'function') {
+            const bodyLen = stageStr(0, '')
+            const errLen = stageStr(1, String(err?.message ?? err))
+            mod.__lin_web_dispatch_fetch(fid, 0, 0, bodyLen, errLen)
+          }
+        })
     },
 
     // --- Web Audio ---
@@ -957,6 +1118,8 @@ export function createWebBridge(options = {}) {
       listeners.clear()
       for (const obs of resizeObservers.values()) obs.disconnect()
       resizeObservers.clear()
+      for (const obs of intersectionObservers.values()) obs.disconnect()
+      intersectionObservers.clear()
       for (const h of timers.values()) clearTimeout(h)
       timers.clear()
       const cancelRaf = win.cancelAnimationFrame ?? clearTimeout
@@ -974,6 +1137,11 @@ export function createWebBridge(options = {}) {
         }
       }
       popStateListeners.clear()
+      for (const entry of mediaListeners.values()) {
+        if (typeof entry.mql.removeEventListener === 'function') entry.mql.removeEventListener('change', entry.fn)
+        else if (typeof entry.mql.removeListener === 'function') entry.mql.removeListener(entry.fn)
+      }
+      mediaListeners.clear()
       for (const ctrl of fetches.values()) ctrl.abort()
       fetches.clear()
       for (const ws of sockets.values()) ws.close()
@@ -990,10 +1158,12 @@ export function createWebBridge(options = {}) {
         nodes: nodes.size,
         listeners: listeners.size,
         resizeObservers: resizeObservers.size,
+        intersectionObservers: intersectionObservers.size,
         timers: timers.size,
         rafs: rafs.size,
         hashListeners: hashListeners.size,
         popStateListeners: popStateListeners.size,
+        mediaListeners: mediaListeners.size,
         canvasCtxs: canvasCtxs.size,
         fetches: fetches.size,
         sockets: sockets.size,

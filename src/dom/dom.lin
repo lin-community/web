@@ -62,6 +62,13 @@ pub struct Event {
 	pub value: String
 	pub checked: Bool
 	pub key: String
+	pub clientX: F64 = 0.0
+	pub clientY: F64 = 0.0
+	pub button: I32 = 0i32
+	pub ctrlKey: Bool = false
+	pub shiftKey: Bool = false
+	pub altKey: Bool = false
+	pub metaKey: Bool = false
 }
 
 /// Element layout rectangle (mirrors `DOMRect`).
@@ -81,6 +88,11 @@ def Rect: Eq {
 /// Returns the `<body>` root node handle.
 pub fun DocumentBody() -> NodeId {
 	implDocumentBody()
+}
+
+/// Returns the `<head>` node handle (e.g. for `<style>` injection).
+pub fun DocumentHead() -> NodeId {
+	implDocumentHead()
 }
 
 /// Looks up an element by its `id` attribute.
@@ -276,7 +288,12 @@ pub fun Blur(node: NodeId) {
 
 /// Registers an event listener for `eventType` on `node`, returning an `EventId` for `Unlisten`.
 pub fun Listen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
-	implListen(node, eventType, handler)
+	implListenWithOptions(node, eventType, false, false, handler)
+}
+
+/// Registers an event listener with explicit `preventDefault` and `stopPropagation` behavior.
+pub fun ListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
+	implListenWithOptions(node, eventType, preventDefault, stopPropagation, handler)
 }
 
 /// Unregisters a previously registered event listener and releases its closure reference.
@@ -337,6 +354,26 @@ pub fun ActiveResizeObserverCount() -> I64 {
 /// Updates `node`'s bounding rect and dispatches resize observers (headless testing helper).
 pub fun DispatchResize(node: NodeId, rect: Rect) {
 	implDispatchResize(node, rect)
+}
+
+/// Observes visibility intersection changes on `node`, invoking `cb(isIntersecting, intersectionRatio)`.
+pub fun ObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
+	implObserveIntersection(node, cb)
+}
+
+/// Stops observing intersection events for `id` and releases its callback.
+pub fun UnobserveIntersection(id: EventId) {
+	implUnobserveIntersection(id)
+}
+
+/// Returns the number of currently active intersection observers (for leak verification).
+pub fun ActiveIntersectionObserverCount() -> I64 {
+	implActiveIntersectionObserverCount()
+}
+
+/// Programmatically dispatches an intersection observation on `node` (headless testing helper).
+pub fun DispatchIntersection(node: NodeId, isIntersecting: Bool, ratio: F64) {
+	implDispatchIntersection(node, isIntersecting, ratio)
 }
 
 /// Returns the lowercase tag name of an element node, or `""` for non-elements.
@@ -442,6 +479,39 @@ pub fun DispatchSubmit(node: NodeId) {
 		value: implGetValue(node)
 		checked: implGetChecked(node)
 		key: ""
+	})
+}
+
+/// Programmatically dispatches a mouse event with coordinates, button, and modifier keys.
+pub fun DispatchMouse(node: NodeId, eventType: String, x: F64, y: F64, button: I32, ctrl: Bool, shift: Bool, alt: Bool, meta: Bool) {
+	implDispatchEvent(node, Event{
+		eventType: eventType
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: ""
+		clientX: x
+		clientY: y
+		button: button
+		ctrlKey: ctrl
+		shiftKey: shift
+		altKey: alt
+		metaKey: meta
+	})
+}
+
+/// Programmatically dispatches a keyboard event with modifier keys.
+pub fun DispatchKeyWithMods(node: NodeId, eventType: String, key: String, ctrl: Bool, shift: Bool, alt: Bool, meta: Bool) {
+	implDispatchEvent(node, Event{
+		eventType: eventType
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: key
+		ctrlKey: ctrl
+		shiftKey: shift
+		altKey: alt
+		metaKey: meta
 	})
 }
 

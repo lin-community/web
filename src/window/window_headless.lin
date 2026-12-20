@@ -29,11 +29,19 @@ struct PopStateListener {
 	active: Bool
 }
 
+struct MediaListener {
+	id: I32
+	query: String
+	cb: (Bool) -> Unit
+	active: Bool
+}
+
 struct WindowState {
 	nextTimerId: I32
 	nextRafId: I32
 	nextHashId: I32
 	nextPopId: I32
+	nextMediaId: I32
 	timers: Map[I32, ^TimerEntry]
 	activeTimerCount: I64
 	rafs: Map[I32, ^RafEntry]
@@ -42,14 +50,21 @@ struct WindowState {
 	activeHashCount: I64
 	popListeners: Map[I32, ^PopStateListener]
 	activePopCount: I64
+	mediaListeners: Map[I32, ^MediaListener]
+	activeMediaCount: I64
+	mediaMatches: Map[String, Bool]
 	origin: String
 	pathname: String
 	hash: String
+	title: String
+	innerWidth: F64
+	innerHeight: F64
 	history: List[String]
 	historyIdx: I64
 	storage: Map[String, String]
 	sessionStorage: Map[String, String]
 	clipboard: String
+	downloads: List[String]
 	logs: List[String]
 }
 
@@ -66,6 +81,7 @@ fun EnsureWin() -> ^WindowState {
 		nextRafId: 1i32
 		nextHashId: 1i32
 		nextPopId: 1i32
+		nextMediaId: 1i32
 		timers: Map[I32, ^TimerEntry].New()
 		activeTimerCount: 0
 		rafs: Map[I32, ^RafEntry].New()
@@ -74,14 +90,21 @@ fun EnsureWin() -> ^WindowState {
 		activeHashCount: 0
 		popListeners: Map[I32, ^PopStateListener].New()
 		activePopCount: 0
+		mediaListeners: Map[I32, ^MediaListener].New()
+		activeMediaCount: 0
+		mediaMatches: Map[String, Bool].New()
 		origin: "http://localhost"
 		pathname: "/"
 		hash: ""
+		title: ""
+		innerWidth: 1280.0
+		innerHeight: 720.0
 		history: hist
 		historyIdx: 0
 		storage: Map[String, String].New()
 		sessionStorage: Map[String, String].New()
 		clipboard: ""
+		downloads: List[String].New()
 		logs: List[String].New()
 	}
 	gWin = .Some(st)
@@ -420,6 +443,95 @@ fun implClipboardWriteText(text: String) {
 
 fun implClipboardReadText() -> String {
 	EnsureWin().clipboard
+}
+
+fun implSetTitle(title: String) {
+	EnsureWin().title = title
+}
+
+fun implGetTitle() -> String {
+	EnsureWin().title
+}
+
+fun implInnerWidth() -> F64 {
+	EnsureWin().innerWidth
+}
+
+fun implInnerHeight() -> F64 {
+	EnsureWin().innerHeight
+}
+
+fun implSetViewportSize(w: F64, h: F64) {
+	let st = EnsureWin()
+	st.innerWidth = w
+	st.innerHeight = h
+}
+
+fun implMatchMedia(query: String) -> Bool {
+	EnsureWin().mediaMatches.GetOr(query, false)
+}
+
+fun implOnMediaChange(query: String, cb: (Bool) -> Unit) -> dom.EventId {
+	let st = EnsureWin()
+	let id = st.nextMediaId
+	st.nextMediaId += 1i32
+	let entry = box MediaListener{
+		id: id
+		query: query
+		cb: cb
+		active: true
+	}
+	st.mediaListeners.Set(id, entry)
+	st.activeMediaCount += 1
+	dom.EventId{ raw: id }
+}
+
+fun implOffMediaChange(id: dom.EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureWin()
+	if let .Some(entry) = st.mediaListeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeMediaCount -= 1
+		}
+		_ = st.mediaListeners.Delete(id.raw)
+	}
+}
+
+fun implActiveMediaListenerCount() -> I64 {
+	EnsureWin().activeMediaCount
+}
+
+fun implDispatchMediaChange(query: String, matches: Bool) {
+	let st = EnsureWin()
+	st.mediaMatches.Set(query, matches)
+	var keys = st.mediaListeners.Keys()
+	keys.Sort()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.mediaListeners.Get(k) {
+				if entry.active && entry.query == query {
+					let f = entry.cb
+					f(matches)
+				}
+			}
+		}
+	}
+}
+
+fun implDownloadText(filename: String, _content: String, _mimeType: String) {
+	EnsureWin().downloads.Push(filename)
+}
+
+fun implDownloadedFiles() -> List[String] {
+	let st = EnsureWin()
+	var out = List[String].New()
+	for i in 0..st.downloads.Len() {
+		if let .Some(f) = st.downloads.Get(i) {
+			out.Push(f)
+		}
+	}
+	out
 }
 
 fun implConsoleLog(msg: String) {

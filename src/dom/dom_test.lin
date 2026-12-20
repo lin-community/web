@@ -249,3 +249,110 @@ fun TestDomInnerHtmlRectAndResizeObserver(t: ^testing.Test) {
 	})
 	t.Equal(log.count, 1)
 }
+
+struct Phase3DomLog {
+	mouseX: F64
+	mouseY: F64
+	mouseBtn: I32
+	ctrl: Bool
+	shift: Bool
+	alt: Bool
+	meta: Bool
+	key: String
+	parentClicks: I64
+	childClicks: I64
+	intersectCount: I64
+	lastIntersecting: Bool
+	lastRatio: F64
+}
+
+@Test
+fun TestDomHeadMouseModsStopPropAndIntersection(t: ^testing.Test) {
+	Reset()
+	let head = DocumentHead()
+	t.Assert(head.IsValid())
+	t.Equal(TagName(head), "head")
+	let styleEl = CreateElement("style")
+	SetAttr(styleEl, "id", "theme-css")
+	SetText(styleEl, "body { color: red; }")
+	AppendChild(head, styleEl)
+	t.Equal(GetElementById("theme-css"), .Some(styleEl))
+
+	let body = DocumentBody()
+	let parent = CreateElement("div")
+	let child = CreateElement("button")
+	AppendChild(parent, child)
+	AppendChild(body, parent)
+
+	let log = box Phase3DomLog{
+		mouseX: 0.0
+		mouseY: 0.0
+		mouseBtn: 0i32
+		ctrl: false
+		shift: false
+		alt: false
+		meta: false
+		key: ""
+		parentClicks: 0
+		childClicks: 0
+		intersectCount: 0
+		lastIntersecting: false
+		lastRatio: 0.0
+	}
+
+	let lp = Listen(parent, "click", (_e: Event) => {
+		log.parentClicks += 1
+	})
+	let lc = ListenWithOptions(child, "click", true, true, (e: Event) => {
+		log.childClicks += 1
+		log.mouseX = e.clientX
+		log.mouseY = e.clientY
+		log.mouseBtn = e.button
+		log.ctrl = e.ctrlKey
+		log.shift = e.shiftKey
+		log.alt = e.altKey
+		log.meta = e.metaKey
+	})
+	let lk = Listen(child, "keydown", (e: Event) => {
+		log.key = e.key
+		log.ctrl = e.ctrlKey
+		log.shift = e.shiftKey
+	})
+
+	DispatchMouse(child, "click", 120.5, 45.0, 2i32, true, false, true, false)
+	t.Equal(log.childClicks, 1)
+	t.Equal(log.parentClicks, 0)
+	t.Equal(log.mouseX, 120.5)
+	t.Equal(log.mouseY, 45.0)
+	t.Equal(log.mouseBtn, 2i32)
+	t.Assert(log.ctrl)
+	t.Assert(!log.shift)
+	t.Assert(log.alt)
+	t.Assert(!log.meta)
+
+	DispatchKeyWithMods(child, "keydown", "s", true, true, false, false)
+	t.Equal(log.key, "s")
+	t.Assert(log.ctrl)
+	t.Assert(log.shift)
+
+	Unlisten(lp)
+	Unlisten(lc)
+	Unlisten(lk)
+	t.Equal(ActiveListenerCount(), 0)
+
+	let ioId = ObserveIntersection(child, (visible: Bool, ratio: F64) => {
+		log.intersectCount += 1
+		log.lastIntersecting = visible
+		log.lastRatio = ratio
+	})
+	t.Equal(ActiveIntersectionObserverCount(), 1)
+	DispatchIntersection(child, true, 0.75)
+	t.Equal(log.intersectCount, 1)
+	t.Assert(log.lastIntersecting)
+	t.Equal(log.lastRatio, 0.75)
+
+	UnobserveIntersection(ioId)
+	t.Equal(ActiveIntersectionObserverCount(), 0)
+	DispatchIntersection(child, false, 0.0)
+	t.Equal(log.intersectCount, 1)
+}

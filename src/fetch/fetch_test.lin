@@ -42,4 +42,31 @@ fun TestFetchMock(t: ^testing.Test) {
 	})
 	t.Equal(miss.status, 404i32)
 	t.Assert(miss.err != "")
+
+	MockResponse("/api/item/1", 200i32, "updated")
+	let putLog = box FetchLog{
+		status: 0i32
+		ok: false
+		body: ""
+		err: ""
+	}
+	var hdrs = Map[String, String].New()
+	hdrs.Set("Authorization", "Bearer tok")
+	_ = RequestWithHeaders("PUT", "/api/item/1", hdrs, "{\"name\":\"a\"}", 5000i32, (res: FetchResponse) => {
+		putLog.status = res.status
+		putLog.body = res.body
+	})
+	t.Equal(putLog.status, 200i32)
+	t.Equal(putLog.body, "updated")
+
+	let delLog = box FetchLog{
+		status: 0i32
+		ok: false
+		body: ""
+		err: ""
+	}
+	_ = Delete("/api/item/1", (res: FetchResponse) => {
+		delLog.status = res.status
+	})
+	t.Equal(delLog.status, 200i32)
 }

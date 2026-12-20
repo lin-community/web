@@ -156,3 +156,44 @@ fun TestHistorySessionStorageAndClipboard(t: ^testing.Test) {
 	ClipboardWriteText("copied text")
 	t.Equal(ClipboardReadText(), "copied text")
 }
+
+struct MediaLog {
+	count: I64
+	lastMatch: Bool
+}
+
+@Test
+fun TestTitleViewportMatchMediaAndDownload(t: ^testing.Test) {
+	Reset()
+	SetTitle("Loom App")
+	t.Equal(GetTitle(), "Loom App")
+
+	t.Equal(InnerWidth(), 1280.0)
+	t.Equal(InnerHeight(), 720.0)
+	SetViewportSize(800.0, 600.0)
+	t.Equal(InnerWidth(), 800.0)
+	t.Equal(InnerHeight(), 600.0)
+
+	let mlog = box MediaLog{ count: 0; lastMatch: false }
+	let mid = OnMediaChange("(prefers-color-scheme: dark)", (m: Bool) => {
+		mlog.count += 1
+		mlog.lastMatch = m
+	})
+	t.Equal(ActiveMediaListenerCount(), 1)
+	t.Assert(!MatchMedia("(prefers-color-scheme: dark)"))
+
+	DispatchMediaChange("(prefers-color-scheme: dark)", true)
+	t.Assert(MatchMedia("(prefers-color-scheme: dark)"))
+	t.Equal(mlog.count, 1)
+	t.Assert(mlog.lastMatch)
+
+	OffMediaChange(mid)
+	t.Equal(ActiveMediaListenerCount(), 0)
+	DispatchMediaChange("(prefers-color-scheme: dark)", false)
+	t.Equal(mlog.count, 1)
+
+	DownloadText("report.txt", "hello", "text/plain")
+	let files = DownloadedFiles()
+	t.Equal(files.Len(), 1)
+	t.Equal(files.Get(0), .Some("report.txt"))
+}
