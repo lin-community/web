@@ -101,3 +101,58 @@ fun TestLocationHashAndStorage(t: ^testing.Test) {
 	StorageClear()
 	t.Equal(StorageLen(), 0)
 }
+
+struct PopLog {
+	lastPath: String
+	count: I64
+}
+
+@Test
+fun TestHistorySessionStorageAndClipboard(t: ^testing.Test) {
+	Reset()
+	let log = box PopLog{ lastPath: ""; count: 0 }
+	let pid = OnPopState((p: String) => {
+		log.lastPath = p
+		log.count += 1
+	})
+	t.Equal(ActivePopStateListenerCount(), 1)
+
+	PushState("/home")
+	t.Equal(GetPathname(), "/home")
+	PushState("/about")
+	t.Equal(GetPathname(), "/about")
+	ReplaceState("/contact")
+	t.Equal(GetPathname(), "/contact")
+
+	HistoryBack()
+	t.Equal(GetPathname(), "/home")
+	t.Equal(log.lastPath, "/home")
+	t.Equal(log.count, 1)
+
+	HistoryForward()
+	t.Equal(GetPathname(), "/contact")
+	t.Equal(log.lastPath, "/contact")
+	t.Equal(log.count, 2)
+
+	DispatchPopState("/settings")
+	t.Equal(GetPathname(), "/settings")
+	t.Equal(log.lastPath, "/settings")
+	t.Equal(log.count, 3)
+
+	OffPopState(pid)
+	t.Equal(ActivePopStateListenerCount(), 0)
+	DispatchPopState("/ignored")
+	t.Equal(log.count, 3)
+
+	SessionStorageSet("token", "abc")
+	t.Equal(SessionStorageGet("token"), .Some("abc"))
+	t.Equal(SessionStorageLen(), 1)
+	SessionStorageRemove("token")
+	t.Equal(SessionStorageGet("token"), .None)
+	SessionStorageSet("k1", "v1")
+	SessionStorageClear()
+	t.Equal(SessionStorageLen(), 0)
+
+	ClipboardWriteText("copied text")
+	t.Equal(ClipboardReadText(), "copied text")
+}

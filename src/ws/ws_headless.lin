@@ -1,0 +1,180 @@
+//! Native headless mock backend for `web.ws`.
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+struct MockSocket {
+	id: I32
+	url: String
+	state: I32
+	sent: List[String]
+	onOpen: ?(() -> Unit)
+	onMessage: ?((String) -> Unit)
+	onClose: ?((I32, String) -> Unit)
+	onError: ?((String) -> Unit)
+	active: Bool
+}
+
+struct WsState {
+	nextId: I32
+	sockets: Map[I32, ^MockSocket]
+	activeCount: I64
+}
+
+unsafe var gWs: ?^WsState = .None
+
+fun EnsureWs() -> ^WsState {
+	if let .Some(st) = gWs {
+		return st
+	}
+	let st = box WsState{ nextId: 1i32; sockets: Map[I32, ^MockSocket].New(); activeCount: 0 }
+	gWs = .Some(st)
+	st
+}
+
+fun implConnect(url: String) -> WsId {
+	let st = EnsureWs()
+	let id = st.nextId
+	st.nextId += 1i32
+	let sock = box MockSocket{
+		id: id
+		url: url
+		state: WS_CONNECTING
+		sent: List[String].New()
+		onOpen: .None
+		onMessage: .None
+		onClose: .None
+		onError: .None
+		active: true
+	}
+	st.sockets.Set(id, sock)
+	st.activeCount += 1
+	WsId{ raw: id }
+}
+
+fun implSend(id: WsId, msg: String) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.state == WS_OPEN {
+			sock.sent.Push(msg)
+		}
+	}
+}
+
+fun implClose(id: WsId) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.active {
+			sock.active = false
+			sock.state = WS_CLOSED
+			st.activeCount -= 1
+			if let .Some(cb) = sock.onClose {
+				cb(1000i32, "normal closure")
+			}
+		}
+	}
+}
+
+fun implReadyState(id: WsId) -> I32 {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		return sock.state
+	}
+	WS_CLOSED
+}
+
+fun implOnOpen(id: WsId, cb: () -> Unit) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onOpen = .Some(cb)
+	}
+}
+
+fun implOnMessage(id: WsId, cb: (String) -> Unit) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onMessage = .Some(cb)
+	}
+}
+
+fun implOnClose(id: WsId, cb: (I32, String) -> Unit) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onClose = .Some(cb)
+	}
+}
+
+fun implOnError(id: WsId, cb: (String) -> Unit) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onError = .Some(cb)
+	}
+}
+
+fun implActiveSocketCount() -> I64 {
+	EnsureWs().activeCount
+}
+
+fun implSimulateOpen(id: WsId) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.active && sock.state == WS_CONNECTING {
+			sock.state = WS_OPEN
+			if let .Some(cb) = sock.onOpen {
+				cb()
+			}
+		}
+	}
+}
+
+fun implSimulateMessage(id: WsId, msg: String) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.active && sock.state == WS_OPEN {
+			if let .Some(cb) = sock.onMessage {
+				cb(msg)
+			}
+		}
+	}
+}
+
+fun implSimulateClose(id: WsId, code: I32, reason: String) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.active {
+			sock.active = false
+			sock.state = WS_CLOSED
+			st.activeCount -= 1
+			if let .Some(cb) = sock.onClose {
+				cb(code, reason)
+			}
+		}
+	}
+}
+
+fun implSimulateError(id: WsId, err: String) {
+	let st = EnsureWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.active {
+			if let .Some(cb) = sock.onError {
+				cb(err)
+			}
+		}
+	}
+}
+
+fun implSentMessages(id: WsId) -> List[String] {
+	let st = EnsureWs()
+	var out = List[String].New()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		for i in 0..sock.sent.Len() {
+			if let .Some(m) = sock.sent.Get(i) {
+				out.Push(m)
+			}
+		}
+	}
+	out
+}
+
+fun implReset() {
+	gWs = .None
+}

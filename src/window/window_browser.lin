@@ -26,6 +26,21 @@ fun host_win_get_pathname() -> I32
 @Extern("__lin_web_win_set_pathname")
 fun host_win_set_pathname(ptr: *U8, len: I32)
 
+@Extern("__lin_web_win_replace_state")
+fun host_win_replace_state(ptr: *U8, len: I32)
+
+@Extern("__lin_web_win_history_back")
+fun host_win_history_back()
+
+@Extern("__lin_web_win_history_forward")
+fun host_win_history_forward()
+
+@Extern("__lin_web_win_on_popstate")
+fun host_win_on_popstate(listenerId: I32)
+
+@Extern("__lin_web_win_off_popstate")
+fun host_win_off_popstate(listenerId: I32)
+
 @Extern("__lin_web_win_get_hash")
 fun host_win_get_hash() -> I32
 
@@ -53,6 +68,27 @@ fun host_win_storage_clear()
 @Extern("__lin_web_win_storage_len")
 fun host_win_storage_len() -> I32
 
+@Extern("__lin_web_win_session_get")
+fun host_win_session_get(kPtr: *U8, kLen: I32) -> I32
+
+@Extern("__lin_web_win_session_set")
+fun host_win_session_set(kPtr: *U8, kLen: I32, vPtr: *U8, vLen: I32)
+
+@Extern("__lin_web_win_session_remove")
+fun host_win_session_remove(kPtr: *U8, kLen: I32)
+
+@Extern("__lin_web_win_session_clear")
+fun host_win_session_clear()
+
+@Extern("__lin_web_win_session_len")
+fun host_win_session_len() -> I32
+
+@Extern("__lin_web_win_clipboard_write")
+fun host_win_clipboard_write(ptr: *U8, len: I32)
+
+@Extern("__lin_web_win_clipboard_read")
+fun host_win_clipboard_read() -> I32
+
 @Extern("__lin_web_win_console_log")
 fun host_win_console_log(ptr: *U8, len: I32)
 
@@ -74,16 +110,25 @@ struct BrowserHashListener {
 	active: Bool
 }
 
+struct BrowserPopStateListener {
+	id: I32
+	cb: (String) -> Unit
+	active: Bool
+}
+
 struct BrowserWinState {
 	nextTimerId: I32
 	nextRafId: I32
 	nextHashId: I32
+	nextPopId: I32
 	timers: Map[I32, ^BrowserTimer]
 	activeTimers: I64
 	rafs: Map[I32, ^BrowserRaf]
 	activeRafs: I64
 	hashListeners: Map[I32, ^BrowserHashListener]
 	activeHash: I64
+	popListeners: Map[I32, ^BrowserPopStateListener]
+	activePop: I64
 }
 
 unsafe var gBrowserWin: ?^BrowserWinState = .None
@@ -96,12 +141,15 @@ fun EnsureBrowserWin() -> ^BrowserWinState {
 		nextTimerId: 1i32
 		nextRafId: 1i32
 		nextHashId: 1i32
+		nextPopId: 1i32
 		timers: Map[I32, ^BrowserTimer].New()
 		activeTimers: 0
 		rafs: Map[I32, ^BrowserRaf].New()
 		activeRafs: 0
 		hashListeners: Map[I32, ^BrowserHashListener].New()
 		activeHash: 0
+		popListeners: Map[I32, ^BrowserPopStateListener].New()
+		activePop: 0
 	}
 	gBrowserWin = .Some(st)
 	st
@@ -143,6 +191,18 @@ pub fun DispatchBrowserHashChange(listenerId: I32, hashLen: I32) {
 		if entry.active {
 			let f = entry.cb
 			f(hash)
+		}
+	}
+}
+
+@Export("__lin_web_dispatch_popstate")
+pub fun DispatchBrowserPopState(listenerId: I32, pathLen: I32) {
+	let st = EnsureBrowserWin()
+	let path = bridge.PullString(pathLen)
+	if let .Some(entry) = st.popListeners.Get(listenerId) {
+		if entry.active {
+			let f = entry.cb
+			f(path)
 		}
 	}
 }
@@ -225,6 +285,58 @@ fun implSetPathname(path: String) {
 	}
 }
 
+fun implPushState(path: String) {
+	fixed (path) {
+		host_win_set_pathname(path.AsPtr(), path.Len() as I32)
+	}
+}
+
+fun implReplaceState(path: String) {
+	fixed (path) {
+		host_win_replace_state(path.AsPtr(), path.Len() as I32)
+	}
+}
+
+fun implHistoryBack() {
+	host_win_history_back()
+}
+
+fun implHistoryForward() {
+	host_win_history_forward()
+}
+
+fun implOnPopState(cb: (String) -> Unit) -> dom.EventId {
+	let st = EnsureBrowserWin()
+	let id = st.nextPopId
+	st.nextPopId += 1i32
+	let entry = box BrowserPopStateListener{ id: id; cb: cb; active: true }
+	st.popListeners.Set(id, entry)
+	st.activePop += 1
+	host_win_on_popstate(id)
+	dom.EventId{ raw: id }
+}
+
+fun implOffPopState(id: dom.EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserWin()
+	if let .Some(entry) = st.popListeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activePop -= 1
+		}
+		_ = st.popListeners.Delete(id.raw)
+	}
+	host_win_off_popstate(id.raw)
+}
+
+fun implActivePopStateListenerCount() -> I64 {
+	EnsureBrowserWin().activePop
+}
+
+fun implDispatchPopState(path: String) {
+	implPushState(path)
+}
+
 fun implGetHash() -> String {
 	let len = host_win_get_hash()
 	bridge.PullString(len)
@@ -292,6 +404,43 @@ fun implStorageClear() {
 
 fun implStorageLen() -> I64 {
 	host_win_storage_len() as I64
+}
+
+fun implSessionStorageGet(key: String) -> ?String {
+	let len = fixed (key) { host_win_session_get(key.AsPtr(), key.Len() as I32) }
+	if len < 0i32 { return .None }
+	.Some(bridge.PullString(len))
+}
+
+fun implSessionStorageSet(key: String, value: String) {
+	fixed (key, value) {
+		host_win_session_set(key.AsPtr(), key.Len() as I32, value.AsPtr(), value.Len() as I32)
+	}
+}
+
+fun implSessionStorageRemove(key: String) {
+	fixed (key) {
+		host_win_session_remove(key.AsPtr(), key.Len() as I32)
+	}
+}
+
+fun implSessionStorageClear() {
+	host_win_session_clear()
+}
+
+fun implSessionStorageLen() -> I64 {
+	host_win_session_len() as I64
+}
+
+fun implClipboardWriteText(text: String) {
+	fixed (text) {
+		host_win_clipboard_write(text.AsPtr(), text.Len() as I32)
+	}
+}
+
+fun implClipboardReadText() -> String {
+	let len = host_win_clipboard_read()
+	bridge.PullString(len)
 }
 
 fun implConsoleLog(msg: String) {

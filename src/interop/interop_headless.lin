@@ -1,0 +1,40 @@
+//! Native headless mock backend for `web.interop`.
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+struct InteropState {
+	mocks: Map[String, (String) -> String]
+}
+
+unsafe var gInterop: ?^InteropState = .None
+
+fun EnsureInterop() -> ^InteropState {
+	if let .Some(st) = gInterop {
+		return st
+	}
+	let st = box InteropState{ mocks: Map[String, (String) -> String].New() }
+	gInterop = .Some(st)
+	st
+}
+
+fun implCallJs(name: String, payload: String) -> String {
+	let st = EnsureInterop()
+	if let .Some(fn) = st.mocks.Get(name) {
+		return fn(payload)
+	}
+	""
+}
+
+fun implRegisterMock(name: String, fn: (String) -> String) {
+	let st = EnsureInterop()
+	st.mocks.Set(name, fn)
+}
+
+fun implClearMocks() {
+	let st = EnsureInterop()
+	st.mocks = Map[String, (String) -> String].New()
+}
+
+fun implReset() {
+	gInterop = .None
+}

@@ -7,6 +7,9 @@ import web.bridge
 @Extern("__lin_web_dom_body")
 fun host_dom_body() -> I32
 
+@Extern("__lin_web_dom_get_by_id")
+fun host_dom_get_by_id(ptr: *U8, len: I32) -> I32
+
 @Extern("__lin_web_dom_query")
 fun host_dom_query(ptr: *U8, len: I32) -> I32
 
@@ -127,6 +130,24 @@ fun host_dom_to_html(nodeId: I32) -> I32
 @Extern("__lin_web_dom_inner_html")
 fun host_dom_inner_html(nodeId: I32) -> I32
 
+@Extern("__lin_web_dom_set_inner_html")
+fun host_dom_set_inner_html(nodeId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_dom_scroll_into_view")
+fun host_dom_scroll_into_view(nodeId: I32)
+
+@Extern("__lin_web_dom_rect_fetch")
+fun host_dom_rect_fetch(nodeId: I32)
+
+@Extern("__lin_web_dom_rect_part")
+fun host_dom_rect_part(idx: I32) -> F64
+
+@Extern("__lin_web_dom_observe_resize")
+fun host_dom_observe_resize(nodeId: I32, obsId: I32)
+
+@Extern("__lin_web_dom_unobserve_resize")
+fun host_dom_unobserve_resize(obsId: I32)
+
 @Extern("__lin_web_dom_tag_name")
 fun host_dom_tag_name(nodeId: I32) -> I32
 
@@ -146,10 +167,19 @@ struct BrowserListener {
 	active: Bool
 }
 
+struct BrowserResizeObserver {
+	id: I32
+	cb: (Rect) -> Unit
+	active: Bool
+}
+
 struct BrowserDomState {
 	nextEventId: I32
+	nextResizeId: I32
 	listeners: Map[I32, ^BrowserListener]
 	activeCount: I64
+	resizeObservers: Map[I32, ^BrowserResizeObserver]
+	activeResizeCount: I64
 }
 
 unsafe var gBrowserDom: ?^BrowserDomState = .None
@@ -160,11 +190,30 @@ fun EnsureBrowserDom() -> ^BrowserDomState {
 	}
 	let st = box BrowserDomState{
 		nextEventId: 1i32
+		nextResizeId: 1i32
 		listeners: Map[I32, ^BrowserListener].New()
 		activeCount: 0
+		resizeObservers: Map[I32, ^BrowserResizeObserver].New()
+		activeResizeCount: 0
 	}
 	gBrowserDom = .Some(st)
 	st
+}
+
+@Export("__lin_web_dispatch_resize")
+pub fun DispatchBrowserResize(obsId: I32, x: F64, y: F64, w: F64, h: F64) {
+	let st = EnsureBrowserDom()
+	if let .Some(entry) = st.resizeObservers.Get(obsId) {
+		if entry.active {
+			let f = entry.cb
+			f(Rect{
+				x: x
+				y: y
+				width: w
+				height: h
+			})
+		}
+	}
 }
 
 @Export("__lin_web_dispatch_event")
@@ -189,6 +238,12 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 
 fun implDocumentBody() -> NodeId {
 	NodeId{ raw: host_dom_body() }
+}
+
+fun implGetElementById(id: String) -> ?NodeId {
+	let raw = fixed (id) { host_dom_get_by_id(id.AsPtr(), id.Len() as I32) }
+	if raw <= 0i32 { return .None }
+	.Some(NodeId{ raw: raw })
 }
 
 fun implQuerySelector(selector: String) -> ?NodeId {
@@ -446,6 +501,58 @@ fun implToHtml(node: NodeId) -> String {
 fun implInnerHtml(node: NodeId) -> String {
 	let len = host_dom_inner_html(node.raw)
 	bridge.PullString(len)
+}
+
+fun implSetInnerHtml(node: NodeId, html: String) {
+	fixed (html) {
+		host_dom_set_inner_html(node.raw, html.AsPtr(), html.Len() as I32)
+	}
+}
+
+fun implScrollIntoView(node: NodeId) {
+	host_dom_scroll_into_view(node.raw)
+}
+
+fun implGetBoundingRect(node: NodeId) -> Rect {
+	host_dom_rect_fetch(node.raw)
+	Rect{
+		x: host_dom_rect_part(0i32)
+		y: host_dom_rect_part(1i32)
+		width: host_dom_rect_part(2i32)
+		height: host_dom_rect_part(3i32)
+	}
+}
+
+fun implObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
+	if !node.IsValid() { return EventId.Invalid() }
+	let st = EnsureBrowserDom()
+	let id = st.nextResizeId
+	st.nextResizeId += 1i32
+	let entry = box BrowserResizeObserver{ id: id; cb: cb; active: true }
+	st.resizeObservers.Set(id, entry)
+	st.activeResizeCount += 1
+	host_dom_observe_resize(node.raw, id)
+	EventId{ raw: id }
+}
+
+fun implUnobserveResize(id: EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserDom()
+	if let .Some(entry) = st.resizeObservers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeResizeCount -= 1
+		}
+		_ = st.resizeObservers.Delete(id.raw)
+	}
+	host_dom_unobserve_resize(id.raw)
+}
+
+fun implActiveResizeObserverCount() -> I64 {
+	EnsureBrowserDom().activeResizeCount
+}
+
+fun implDispatchResize(_node: NodeId, _rect: Rect) {
 }
 
 fun implTagName(node: NodeId) -> String {

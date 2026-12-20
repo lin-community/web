@@ -1,0 +1,75 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+struct WsLog {
+	opened: I64
+	lastMsg: String
+	msgCount: I64
+	closeCode: I32
+	closeReason: String
+	lastErr: String
+}
+
+@Test
+fun TestWebSocketMockLifecycle(t: ^testing.Test) {
+	Reset()
+	let log = box WsLog{
+		opened: 0
+		lastMsg: ""
+		msgCount: 0
+		closeCode: 0i32
+		closeReason: ""
+		lastErr: ""
+	}
+	let ws = Connect("ws://localhost:8080/chat")
+	t.Assert(ws.IsValid())
+	t.Equal(ActiveSocketCount(), 1)
+	t.Equal(ReadyState(ws), WS_CONNECTING)
+
+	OnOpen(ws, () => {
+		log.opened += 1
+	})
+	OnMessage(ws, (msg: String) => {
+		log.lastMsg = msg
+		log.msgCount += 1
+	})
+	OnClose(ws, (code: I32, reason: String) => {
+		log.closeCode = code
+		log.closeReason = reason
+	})
+	OnError(ws, (err: String) => {
+		log.lastErr = err
+	})
+
+	SimulateOpen(ws)
+	t.Equal(ReadyState(ws), WS_OPEN)
+	t.Equal(log.opened, 1)
+
+	Send(ws, "hello")
+	Send(ws, "world")
+	let sent = SentMessages(ws)
+	t.Equal(sent.Len(), 2)
+	t.Equal(sent.Get(0), .Some("hello"))
+	t.Equal(sent.Get(1), .Some("world"))
+
+	SimulateMessage(ws, "pong")
+	t.Equal(log.lastMsg, "pong")
+	t.Equal(log.msgCount, 1)
+
+	SimulateError(ws, "transient")
+	t.Equal(log.lastErr, "transient")
+
+	SimulateClose(ws, 1001i32, "going away")
+	t.Equal(ReadyState(ws), WS_CLOSED)
+	t.Equal(log.closeCode, 1001i32)
+	t.Equal(log.closeReason, "going away")
+	t.Equal(ActiveSocketCount(), 0)
+
+	// Closing a newly opened socket via Close() also decrements ActiveSocketCount
+	let ws2 = Connect("ws://localhost:8080/echo")
+	t.Equal(ActiveSocketCount(), 1)
+	Close(ws2)
+	t.Equal(ReadyState(ws2), WS_CLOSED)
+	t.Equal(ActiveSocketCount(), 0)
+}

@@ -64,9 +64,28 @@ pub struct Event {
 	pub key: String
 }
 
+/// Element layout rectangle (mirrors `DOMRect`).
+pub struct Rect {
+	pub x: F64
+	pub y: F64
+	pub width: F64
+	pub height: F64
+}
+
+def Rect: Eq {
+	pub fun Eq(self, other: Rect) -> Bool {
+		self.x == other.x && self.y == other.y && self.width == other.width && self.height == other.height
+	}
+}
+
 /// Returns the `<body>` root node handle.
 pub fun DocumentBody() -> NodeId {
 	implDocumentBody()
+}
+
+/// Looks up an element by its `id` attribute.
+pub fun GetElementById(id: String) -> ?NodeId {
+	implGetElementById(id)
 }
 
 /// Queries the first node matching `selector` (supports `#id`, `.class`, `tag`, `tag.class`, `[attr]`, `[attr="val"]`).
@@ -283,6 +302,41 @@ pub fun ToHtml(node: NodeId) -> String {
 /// Serializes the children of `node` to an HTML string.
 pub fun InnerHtml(node: NodeId) -> String {
 	implInnerHtml(node)
+}
+
+/// Replaces the inner HTML markup of `node`.
+pub fun SetInnerHtml(node: NodeId, html: String) {
+	implSetInnerHtml(node, html)
+}
+
+/// Scrolls `node` into the visible area of the browser window.
+pub fun ScrollIntoView(node: NodeId) {
+	implScrollIntoView(node)
+}
+
+/// Returns the bounding client rectangle of `node`.
+pub fun GetBoundingRect(node: NodeId) -> Rect {
+	implGetBoundingRect(node)
+}
+
+/// Observes size changes on `node`, returning an `EventId` handle for `UnobserveResize`.
+pub fun ObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
+	implObserveResize(node, cb)
+}
+
+/// Stops observing resize events for `id` and releases its callback.
+pub fun UnobserveResize(id: EventId) {
+	implUnobserveResize(id)
+}
+
+/// Returns the number of currently active resize observers (for leak verification).
+pub fun ActiveResizeObserverCount() -> I64 {
+	implActiveResizeObserverCount()
+}
+
+/// Updates `node`'s bounding rect and dispatches resize observers (headless testing helper).
+pub fun DispatchResize(node: NodeId, rect: Rect) {
+	implDispatchResize(node, rect)
 }
 
 /// Returns the lowercase tag name of an element node, or `""` for non-elements.

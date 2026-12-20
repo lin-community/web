@@ -1,0 +1,15 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestJsInteropMock(t: ^testing.Test) {
+	Reset()
+	t.Equal(CallJs("unregistered", "x"), "")
+
+	RegisterMock("upper", (s: String) => { "MOCK:" + s })
+	t.Equal(CallJs("upper", "hello"), "MOCK:hello")
+
+	ClearMocks()
+	t.Equal(CallJs("upper", "hello"), "")
+}

@@ -186,8 +186,66 @@ fun TestDomQuerySelector(t: ^testing.Test) {
 	AppendChild(body, app)
 
 	t.Equal(QuerySelector("#app"), .Some(app))
+	t.Equal(GetElementById("app"), .Some(app))
+	t.Equal(GetElementById("missing"), .None)
 	t.Equal(QuerySelector(".toggle"), .Some(c1))
 	t.Equal(QuerySelector("input.new-todo"), .Some(c2))
 	t.Equal(QuerySelectorAll(app, "input").Len(), 2)
 	t.Equal(QuerySelectorAll(app, "input[type=\"checkbox\"]").Len(), 1)
+}
+
+struct ResizeLog {
+	count: I64
+	lastRect: Rect
+}
+
+@Test
+fun TestDomInnerHtmlRectAndResizeObserver(t: ^testing.Test) {
+	Reset()
+	let body = DocumentBody()
+	let boxEl = CreateElement("div")
+	SetAttr(boxEl, "id", "panel")
+	AppendChild(body, boxEl)
+
+	SetInnerHtml(boxEl, "<b>Hello</b>")
+	t.Equal(InnerHtml(boxEl), "<b>Hello</b>")
+	t.Equal(ToHtml(boxEl), "<div id=\"panel\"><b>Hello</b></div>")
+	ScrollIntoView(boxEl)
+
+	let log = box ResizeLog{
+		count: 0
+		lastRect: Rect{
+		x: 0.0
+		y: 0.0
+		width: 0.0
+		height: 0.0
+	}
+	}
+	let obsId = ObserveResize(boxEl, (r: Rect) => {
+		log.count += 1
+		log.lastRect = r
+	})
+	t.Assert(obsId.IsValid())
+	t.Equal(ActiveResizeObserverCount(), 1)
+
+	let r1 = Rect{
+		x: 10.0
+		y: 20.0
+		width: 320.0
+		height: 240.0
+	}
+	DispatchResize(boxEl, r1)
+	t.Equal(GetBoundingRect(boxEl), r1)
+	t.Equal(log.count, 1)
+	t.Equal(log.lastRect, r1)
+
+	UnobserveResize(obsId)
+	t.Equal(ActiveResizeObserverCount(), 0)
+	DispatchResize(boxEl, Rect{
+		x: 0.0
+		y: 0.0
+		width: 640.0
+		height: 480.0
+	})
+	t.Equal(log.count, 1)
 }

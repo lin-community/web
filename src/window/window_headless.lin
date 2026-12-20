@@ -23,20 +23,33 @@ struct HashListener {
 	active: Bool
 }
 
+struct PopStateListener {
+	id: I32
+	cb: (String) -> Unit
+	active: Bool
+}
+
 struct WindowState {
 	nextTimerId: I32
 	nextRafId: I32
 	nextHashId: I32
+	nextPopId: I32
 	timers: Map[I32, ^TimerEntry]
 	activeTimerCount: I64
 	rafs: Map[I32, ^RafEntry]
 	activeRafCount: I64
 	hashListeners: Map[I32, ^HashListener]
 	activeHashCount: I64
+	popListeners: Map[I32, ^PopStateListener]
+	activePopCount: I64
 	origin: String
 	pathname: String
 	hash: String
+	history: List[String]
+	historyIdx: I64
 	storage: Map[String, String]
+	sessionStorage: Map[String, String]
+	clipboard: String
 	logs: List[String]
 }
 
@@ -46,20 +59,29 @@ fun EnsureWin() -> ^WindowState {
 	if let .Some(st) = gWin {
 		return st
 	}
+	var hist = List[String].New()
+	hist.Push("/")
 	let st = box WindowState{
 		nextTimerId: 1i32
 		nextRafId: 1i32
 		nextHashId: 1i32
+		nextPopId: 1i32
 		timers: Map[I32, ^TimerEntry].New()
 		activeTimerCount: 0
 		rafs: Map[I32, ^RafEntry].New()
 		activeRafCount: 0
 		hashListeners: Map[I32, ^HashListener].New()
 		activeHashCount: 0
+		popListeners: Map[I32, ^PopStateListener].New()
+		activePopCount: 0
 		origin: "http://localhost"
 		pathname: "/"
 		hash: ""
+		history: hist
+		historyIdx: 0
 		storage: Map[String, String].New()
+		sessionStorage: Map[String, String].New()
+		clipboard: ""
 		logs: List[String].New()
 	}
 	gWin = .Some(st)
@@ -176,9 +198,112 @@ fun implGetPathname() -> String {
 	EnsureWin().pathname
 }
 
+fun NormalizePath(path: String) -> String {
+	if path == "" { return "/" }
+	if path.StartsWith("/") { return path }
+	"/" + path
+}
+
 fun implSetPathname(path: String) {
+	implPushState(path)
+}
+
+fun implPushState(path: String) {
 	let st = EnsureWin()
-	st.pathname = if path == "" { "/" } else { path }
+	let norm = NormalizePath(path)
+	// Truncate forward history if not at end
+	var nextHist = List[String].New()
+	for i in 0..st.historyIdx + 1 {
+		if let .Some(p) = st.history.Get(i) {
+			nextHist.Push(p)
+		}
+	}
+	nextHist.Push(norm)
+	st.history = nextHist
+	st.historyIdx = nextHist.Len() - 1
+	st.pathname = norm
+}
+
+fun implReplaceState(path: String) {
+	let st = EnsureWin()
+	let norm = NormalizePath(path)
+	if st.historyIdx >= 0 && st.historyIdx < st.history.Len() {
+		st.history.Set(st.historyIdx, norm)
+	} else {
+		st.history.Push(norm)
+		st.historyIdx = st.history.Len() - 1
+	}
+	st.pathname = norm
+}
+
+fun FirePopStateListeners(st: ^WindowState, path: String) {
+	var keys = st.popListeners.Keys()
+	keys.Sort()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.popListeners.Get(k) {
+				if entry.active {
+					let f = entry.cb
+					f(path)
+				}
+			}
+		}
+	}
+}
+
+fun implHistoryBack() {
+	let st = EnsureWin()
+	if st.historyIdx > 0 {
+		st.historyIdx -= 1
+		if let .Some(p) = st.history.Get(st.historyIdx) {
+			st.pathname = p
+			FirePopStateListeners(st, p)
+		}
+	}
+}
+
+fun implHistoryForward() {
+	let st = EnsureWin()
+	if st.historyIdx + 1 < st.history.Len() {
+		st.historyIdx += 1
+		if let .Some(p) = st.history.Get(st.historyIdx) {
+			st.pathname = p
+			FirePopStateListeners(st, p)
+		}
+	}
+}
+
+fun implOnPopState(cb: (String) -> Unit) -> dom.EventId {
+	let st = EnsureWin()
+	let id = st.nextPopId
+	st.nextPopId += 1i32
+	let entry = box PopStateListener{ id: id; cb: cb; active: true }
+	st.popListeners.Set(id, entry)
+	st.activePopCount += 1
+	dom.EventId{ raw: id }
+}
+
+fun implOffPopState(id: dom.EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureWin()
+	if let .Some(entry) = st.popListeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activePopCount -= 1
+		}
+		_ = st.popListeners.Delete(id.raw)
+	}
+}
+
+fun implActivePopStateListenerCount() -> I64 {
+	EnsureWin().activePopCount
+}
+
+fun implDispatchPopState(path: String) {
+	let st = EnsureWin()
+	let norm = NormalizePath(path)
+	st.pathname = norm
+	FirePopStateListeners(st, norm)
 }
 
 fun implGetHash() -> String {
@@ -263,6 +388,38 @@ fun implStorageClear() {
 
 fun implStorageLen() -> I64 {
 	EnsureWin().storage.Len()
+}
+
+fun implSessionStorageGet(key: String) -> ?String {
+	EnsureWin().sessionStorage.Get(key)
+}
+
+fun implSessionStorageSet(key: String, value: String) {
+	let st = EnsureWin()
+	st.sessionStorage.Set(key, value)
+}
+
+fun implSessionStorageRemove(key: String) {
+	let st = EnsureWin()
+	_ = st.sessionStorage.Delete(key)
+}
+
+fun implSessionStorageClear() {
+	let st = EnsureWin()
+	st.sessionStorage = Map[String, String].New()
+}
+
+fun implSessionStorageLen() -> I64 {
+	EnsureWin().sessionStorage.Len()
+}
+
+fun implClipboardWriteText(text: String) {
+	let st = EnsureWin()
+	st.clipboard = text
+}
+
+fun implClipboardReadText() -> String {
+	EnsureWin().clipboard
 }
 
 fun implConsoleLog(msg: String) {

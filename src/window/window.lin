@@ -111,6 +111,46 @@ pub fun SetPathname(path: String) {
 	implSetPathname(path)
 }
 
+/// Pushes a new entry onto the browser history stack and updates the pathname.
+pub fun PushState(path: String) {
+	implPushState(path)
+}
+
+/// Replaces the current entry on the browser history stack and updates the pathname.
+pub fun ReplaceState(path: String) {
+	implReplaceState(path)
+}
+
+/// Navigates backward one entry in the history stack (dispatches `popstate` in headless mode).
+pub fun HistoryBack() {
+	implHistoryBack()
+}
+
+/// Navigates forward one entry in the history stack (dispatches `popstate` in headless mode).
+pub fun HistoryForward() {
+	implHistoryForward()
+}
+
+/// Registers a `popstate` listener receiving the new pathname string.
+pub fun OnPopState(cb: (String) -> Unit) -> dom.EventId {
+	implOnPopState(cb)
+}
+
+/// Unregisters a `popstate` listener.
+pub fun OffPopState(id: dom.EventId) {
+	implOffPopState(id)
+}
+
+/// Returns the number of currently active `popstate` listeners.
+pub fun ActivePopStateListenerCount() -> I64 {
+	implActivePopStateListenerCount()
+}
+
+/// Programmatically updates pathname and dispatches `popstate` listeners (headless testing helper).
+pub fun DispatchPopState(path: String) {
+	implDispatchPopState(path)
+}
+
 /// Returns `window.location.hash` (e.g. `"#/active"` or `""`).
 pub fun GetHash() -> String {
 	implGetHash()
@@ -164,6 +204,41 @@ pub fun StorageClear() {
 /// Returns the number of entries in `localStorage`.
 pub fun StorageLen() -> I64 {
 	implStorageLen()
+}
+
+/// Reads an entry from `sessionStorage`.
+pub fun SessionStorageGet(key: String) -> ?String {
+	implSessionStorageGet(key)
+}
+
+/// Writes an entry to `sessionStorage`.
+pub fun SessionStorageSet(key: String, value: String) {
+	implSessionStorageSet(key, value)
+}
+
+/// Removes an entry from `sessionStorage`.
+pub fun SessionStorageRemove(key: String) {
+	implSessionStorageRemove(key)
+}
+
+/// Clears all entries from `sessionStorage`.
+pub fun SessionStorageClear() {
+	implSessionStorageClear()
+}
+
+/// Returns the number of entries in `sessionStorage`.
+pub fun SessionStorageLen() -> I64 {
+	implSessionStorageLen()
+}
+
+/// Writes text to the system clipboard (or headless mock clipboard).
+pub fun ClipboardWriteText(text: String) {
+	implClipboardWriteText(text)
+}
+
+/// Reads text from the clipboard (headless mock or cached browser clipboard text).
+pub fun ClipboardReadText() -> String {
+	implClipboardReadText()
 }
 
 /// Logs a message to the console.

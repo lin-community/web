@@ -1,0 +1,196 @@
+//! Browser WebSocket backend (`js-none` & `wasm32-none`).
+@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:Unsafe
+
+import web.bridge
+
+@Extern("__lin_web_ws_connect")
+fun host_ws_connect(wsId: I32, uPtr: *U8, uLen: I32)
+
+@Extern("__lin_web_ws_send")
+fun host_ws_send(wsId: I32, mPtr: *U8, mLen: I32)
+
+@Extern("__lin_web_ws_close")
+fun host_ws_close(wsId: I32)
+
+@Extern("__lin_web_ws_ready_state")
+fun host_ws_ready_state(wsId: I32) -> I32
+
+struct BrowserSocket {
+	id: I32
+	onOpen: ?(() -> Unit)
+	onMessage: ?((String) -> Unit)
+	onClose: ?((I32, String) -> Unit)
+	onError: ?((String) -> Unit)
+	active: Bool
+}
+
+struct BrowserWsState {
+	nextId: I32
+	sockets: Map[I32, ^BrowserSocket]
+	activeCount: I64
+}
+
+unsafe var gBrowserWs: ?^BrowserWsState = .None
+
+fun EnsureBrowserWs() -> ^BrowserWsState {
+	if let .Some(st) = gBrowserWs {
+		return st
+	}
+	let st = box BrowserWsState{
+		nextId: 1i32
+		sockets: Map[I32, ^BrowserSocket].New()
+		activeCount: 0
+	}
+	gBrowserWs = .Some(st)
+	st
+}
+
+@Export("__lin_web_dispatch_ws_open")
+pub fun DispatchBrowserWsOpen(wsId: I32) {
+	let st = EnsureBrowserWs()
+	if let .Some(sock) = st.sockets.Get(wsId) {
+		if sock.active {
+			if let .Some(cb) = sock.onOpen {
+				cb()
+			}
+		}
+	}
+}
+
+@Export("__lin_web_dispatch_ws_message")
+pub fun DispatchBrowserWsMessage(wsId: I32, msgLen: I32) {
+	let st = EnsureBrowserWs()
+	let msg = bridge.PullString(msgLen)
+	if let .Some(sock) = st.sockets.Get(wsId) {
+		if sock.active {
+			if let .Some(cb) = sock.onMessage {
+				cb(msg)
+			}
+		}
+	}
+}
+
+@Export("__lin_web_dispatch_ws_close")
+pub fun DispatchBrowserWsClose(wsId: I32, code: I32, reasonLen: I32) {
+	let st = EnsureBrowserWs()
+	let reason = bridge.PullString(reasonLen)
+	if let .Some(sock) = st.sockets.Get(wsId) {
+		if sock.active {
+			sock.active = false
+			st.activeCount -= 1
+			_ = st.sockets.Delete(wsId)
+			if let .Some(cb) = sock.onClose {
+				cb(code, reason)
+			}
+		}
+	}
+}
+
+@Export("__lin_web_dispatch_ws_error")
+pub fun DispatchBrowserWsError(wsId: I32, errLen: I32) {
+	let st = EnsureBrowserWs()
+	let err = bridge.PullString(errLen)
+	if let .Some(sock) = st.sockets.Get(wsId) {
+		if sock.active {
+			if let .Some(cb) = sock.onError {
+				cb(err)
+			}
+		}
+	}
+}
+
+fun implConnect(url: String) -> WsId {
+	let st = EnsureBrowserWs()
+	let id = st.nextId
+	st.nextId += 1i32
+	let sock = box BrowserSocket{
+		id: id
+		onOpen: .None
+		onMessage: .None
+		onClose: .None
+		onError: .None
+		active: true
+	}
+	st.sockets.Set(id, sock)
+	st.activeCount += 1
+	fixed (url) {
+		host_ws_connect(id, url.AsPtr(), url.Len() as I32)
+	}
+	WsId{ raw: id }
+}
+
+fun implSend(id: WsId, msg: String) {
+	fixed (msg) {
+		host_ws_send(id.raw, msg.AsPtr(), msg.Len() as I32)
+	}
+}
+
+fun implClose(id: WsId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		if sock.active {
+			sock.active = false
+			st.activeCount -= 1
+		}
+		_ = st.sockets.Delete(id.raw)
+	}
+	host_ws_close(id.raw)
+}
+
+fun implReadyState(id: WsId) -> I32 {
+	host_ws_ready_state(id.raw)
+}
+
+fun implOnOpen(id: WsId, cb: () -> Unit) {
+	let st = EnsureBrowserWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onOpen = .Some(cb)
+	}
+}
+
+fun implOnMessage(id: WsId, cb: (String) -> Unit) {
+	let st = EnsureBrowserWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onMessage = .Some(cb)
+	}
+}
+
+fun implOnClose(id: WsId, cb: (I32, String) -> Unit) {
+	let st = EnsureBrowserWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onClose = .Some(cb)
+	}
+}
+
+fun implOnError(id: WsId, cb: (String) -> Unit) {
+	let st = EnsureBrowserWs()
+	if let .Some(sock) = st.sockets.Get(id.raw) {
+		sock.onError = .Some(cb)
+	}
+}
+
+fun implActiveSocketCount() -> I64 {
+	EnsureBrowserWs().activeCount
+}
+
+fun implSimulateOpen(_id: WsId) {
+}
+
+fun implSimulateMessage(_id: WsId, _msg: String) {
+}
+
+fun implSimulateClose(_id: WsId, _code: I32, _reason: String) {
+}
+
+fun implSimulateError(_id: WsId, _err: String) {
+}
+
+fun implSentMessages(_id: WsId) -> List[String] {
+	List[String].New()
+}
+
+fun implReset() {
+	gBrowserWs = .None
+}

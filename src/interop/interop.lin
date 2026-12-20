@@ -1,0 +1,23 @@
+//! JavaScript host interoperability (`CallJs`) and headless mock registry.
+
+/// Invokes a host-registered JavaScript function by `name` with string `payload`, returning its string result.
+/// In browsers, register handlers via `bridge.registerHostFunc(name, fn)` or `registerHostFunc(name, fn)`.
+/// In headless mode, register mocks via `RegisterMock(name, fn)`.
+pub fun CallJs(name: String, payload: String) -> String {
+	implCallJs(name, payload)
+}
+
+/// Registers a mock handler for `CallJs(name, payload)` in headless mode.
+pub fun RegisterMock(name: String, fn: (String) -> String) {
+	implRegisterMock(name, fn)
+}
+
+/// Clears all registered headless mock handlers.
+pub fun ClearMocks() {
+	implClearMocks()
+}
+
+/// Resets interop mock state.
+pub fun Reset() {
+	implReset()
+}

@@ -4,6 +4,26 @@
 const td = new TextDecoder()
 const te = new TextEncoder()
 
+/** @type {Map<string, (payload: string) => any>} */
+const globalHostFuncs = new Map()
+
+/**
+ * Registers a global JavaScript interop handler callable from Lin via `web.interop.CallJs(name, payload)`.
+ * @param {string} name
+ * @param {(payload: string) => any} fn
+ */
+export function registerHostFunc(name, fn) {
+  globalHostFuncs.set(String(name), fn)
+}
+
+/**
+ * Unregisters a global JavaScript interop handler.
+ * @param {string} name
+ */
+export function unregisterHostFunc(name) {
+  globalHostFuncs.delete(String(name))
+}
+
 /**
  * Creates a self-contained Web API host bridge with Handle tables and linear-memory codecs.
  * @param {{ document?: Document, window?: Window, root?: Element | null }} [options]
@@ -27,12 +47,19 @@ export function createWebBridge(options = {}) {
 
   /** @type {Map<number, { node: EventTarget, eventType: string, fn: EventListener }>} */
   const listeners = new Map()
+  /** @type {Map<number, ResizeObserver>} */
+  const resizeObservers = new Map()
+  /** @type {number[]} */
+  let stagedRect = [0, 0, 0, 0]
   /** @type {Map<number, any>} */
   const timers = new Map()
   /** @type {Map<number, number>} */
   const rafs = new Map()
   /** @type {Map<number, EventListener>} */
   const hashListeners = new Map()
+  /** @type {Map<number, EventListener>} */
+  const popStateListeners = new Map()
+  let cachedClipboard = ''
 
   let nextCanvasId = 1
   /** @type {Map<number, CanvasRenderingContext2D>} */
@@ -40,6 +67,12 @@ export function createWebBridge(options = {}) {
 
   /** @type {Map<number, AbortController>} */
   const fetches = new Map()
+
+  /** @type {Map<number, WebSocket>} */
+  const sockets = new Map()
+
+  /** @type {Map<string, (payload: string) => any>} */
+  const hostFuncs = new Map()
 
   let nextAudioCtxId = 1
   let nextAudioNodeId = 1
@@ -100,6 +133,11 @@ export function createWebBridge(options = {}) {
     // --- DOM ---
     __lin_web_dom_body() {
       return internNode(getBody())
+    },
+
+    __lin_web_dom_get_by_id(ptr, len) {
+      if (!doc || typeof doc.getElementById !== 'function') return 0
+      return internNode(doc.getElementById(readStr(ptr, len)))
     },
 
     __lin_web_dom_query(ptr, len) {
@@ -379,6 +417,55 @@ export function createWebBridge(options = {}) {
       return stageStr(0, n.innerHTML ?? '')
     },
 
+    __lin_web_dom_set_inner_html(nodeId, ptr, len) {
+      const n = getNode(nodeId)
+      if (!n || n.nodeType !== 1) return
+      n.innerHTML = readStr(ptr, len)
+    },
+
+    __lin_web_dom_scroll_into_view(nodeId) {
+      const n = getNode(nodeId)
+      if (n && typeof n.scrollIntoView === 'function') n.scrollIntoView()
+    },
+
+    __lin_web_dom_rect_fetch(nodeId) {
+      const n = getNode(nodeId)
+      if (n && typeof n.getBoundingClientRect === 'function') {
+        const r = n.getBoundingClientRect()
+        stagedRect = [r.x ?? r.left ?? 0, r.y ?? r.top ?? 0, r.width ?? 0, r.height ?? 0]
+      } else {
+        stagedRect = [0, 0, 0, 0]
+      }
+    },
+
+    __lin_web_dom_rect_part(idx) {
+      return stagedRect[Number(idx)] ?? 0
+    },
+
+    __lin_web_dom_observe_resize(nodeId, obsId) {
+      const n = getNode(nodeId)
+      const oid = Number(obsId)
+      const RO = win.ResizeObserver ?? globalThis.ResizeObserver
+      if (!n || typeof RO !== 'function') return
+      const obs = new RO((entries) => {
+        if (!mod || typeof mod.__lin_web_dispatch_resize !== 'function') return
+        const entry = entries[entries.length - 1]
+        if (!entry) return
+        const cr = entry.contentRect
+        mod.__lin_web_dispatch_resize(oid, cr.x ?? 0, cr.y ?? 0, cr.width ?? 0, cr.height ?? 0)
+      })
+      obs.observe(n)
+      resizeObservers.set(oid, obs)
+    },
+
+    __lin_web_dom_unobserve_resize(obsId) {
+      const oid = Number(obsId)
+      const obs = resizeObservers.get(oid)
+      if (!obs) return
+      obs.disconnect()
+      resizeObservers.delete(oid)
+    },
+
     __lin_web_dom_tag_name(nodeId) {
       const n = getNode(nodeId)
       if (!n || n.nodeType !== 1) return 0
@@ -472,6 +559,45 @@ export function createWebBridge(options = {}) {
       }
     },
 
+    __lin_web_win_replace_state(ptr, len) {
+      const path = readStr(ptr, len)
+      if (win.history && typeof win.history.replaceState === 'function') {
+        win.history.replaceState(null, '', path)
+      }
+    },
+
+    __lin_web_win_history_back() {
+      if (win.history && typeof win.history.back === 'function') win.history.back()
+    },
+
+    __lin_web_win_history_forward() {
+      if (win.history && typeof win.history.forward === 'function') win.history.forward()
+    },
+
+    __lin_web_win_on_popstate(listenerId) {
+      const lid = Number(listenerId)
+      const fn = () => {
+        if (!mod || typeof mod.__lin_web_dispatch_popstate !== 'function') return
+        const path = win.location ? win.location.pathname : '/'
+        const pLen = stageStr(0, path)
+        mod.__lin_web_dispatch_popstate(lid, pLen)
+      }
+      popStateListeners.set(lid, fn)
+      if (typeof win.addEventListener === 'function') {
+        win.addEventListener('popstate', fn)
+      }
+    },
+
+    __lin_web_win_off_popstate(listenerId) {
+      const lid = Number(listenerId)
+      const fn = popStateListeners.get(lid)
+      if (!fn) return
+      if (typeof win.removeEventListener === 'function') {
+        win.removeEventListener('popstate', fn)
+      }
+      popStateListeners.delete(lid)
+    },
+
     __lin_web_win_get_hash() {
       return stageStr(0, win.location ? win.location.hash : '')
     },
@@ -528,6 +654,41 @@ export function createWebBridge(options = {}) {
 
     __lin_web_win_storage_len() {
       return win.localStorage ? win.localStorage.length : 0
+    },
+
+    __lin_web_win_session_get(kPtr, kLen) {
+      if (!win.sessionStorage) return -1
+      const v = win.sessionStorage.getItem(readStr(kPtr, kLen))
+      if (v === null) return -1
+      return stageStr(0, v)
+    },
+
+    __lin_web_win_session_set(kPtr, kLen, vPtr, vLen) {
+      if (win.sessionStorage) win.sessionStorage.setItem(readStr(kPtr, kLen), readStr(vPtr, vLen))
+    },
+
+    __lin_web_win_session_remove(kPtr, kLen) {
+      if (win.sessionStorage) win.sessionStorage.removeItem(readStr(kPtr, kLen))
+    },
+
+    __lin_web_win_session_clear() {
+      if (win.sessionStorage) win.sessionStorage.clear()
+    },
+
+    __lin_web_win_session_len() {
+      return win.sessionStorage ? win.sessionStorage.length : 0
+    },
+
+    __lin_web_win_clipboard_write(ptr, len) {
+      const text = readStr(ptr, len)
+      cachedClipboard = text
+      if (win.navigator?.clipboard && typeof win.navigator.clipboard.writeText === 'function') {
+        win.navigator.clipboard.writeText(text).catch(() => {})
+      }
+    },
+
+    __lin_web_win_clipboard_read() {
+      return stageStr(0, cachedClipboard)
     },
 
     __lin_web_win_console_log(ptr, len) {
@@ -692,6 +853,70 @@ export function createWebBridge(options = {}) {
     },
     __lin_web_audio_active_ctxs() {
       return audioCtxs.size
+    },
+
+    // --- WebSocket ---
+    __lin_web_ws_connect(wsId, uPtr, uLen) {
+      const id = Number(wsId)
+      const url = readStr(uPtr, uLen)
+      const WS = win.WebSocket ?? globalThis.WebSocket
+      if (typeof WS !== 'function') return
+      const ws = new WS(url)
+      sockets.set(id, ws)
+      ws.addEventListener('open', () => {
+        if (mod && typeof mod.__lin_web_dispatch_ws_open === 'function') {
+          mod.__lin_web_dispatch_ws_open(id)
+        }
+      })
+      ws.addEventListener('message', (e) => {
+        if (mod && typeof mod.__lin_web_dispatch_ws_message === 'function') {
+          const data = typeof e.data === 'string' ? e.data : String(e.data ?? '')
+          const mLen = stageStr(0, data)
+          mod.__lin_web_dispatch_ws_message(id, mLen)
+        }
+      })
+      ws.addEventListener('close', (e) => {
+        sockets.delete(id)
+        if (mod && typeof mod.__lin_web_dispatch_ws_close === 'function') {
+          const rLen = stageStr(0, e.reason ?? '')
+          mod.__lin_web_dispatch_ws_close(id, e.code ?? 1000, rLen)
+        }
+      })
+      ws.addEventListener('error', () => {
+        if (mod && typeof mod.__lin_web_dispatch_ws_error === 'function') {
+          const eLen = stageStr(0, 'WebSocket error')
+          mod.__lin_web_dispatch_ws_error(id, eLen)
+        }
+      })
+    },
+
+    __lin_web_ws_send(wsId, mPtr, mLen) {
+      const ws = sockets.get(Number(wsId))
+      if (ws && ws.readyState === 1) ws.send(readStr(mPtr, mLen))
+    },
+
+    __lin_web_ws_close(wsId) {
+      const id = Number(wsId)
+      const ws = sockets.get(id)
+      if (ws) {
+        sockets.delete(id)
+        ws.close()
+      }
+    },
+
+    __lin_web_ws_ready_state(wsId) {
+      const ws = sockets.get(Number(wsId))
+      return ws ? ws.readyState : 3
+    },
+
+    // --- JS Interop ---
+    __lin_web_interop_call(nPtr, nLen, pPtr, pLen) {
+      const name = readStr(nPtr, nLen)
+      const payload = readStr(pPtr, pLen)
+      const fn = hostFuncs.get(name) ?? globalHostFuncs.get(name)
+      if (typeof fn !== 'function') return 0
+      const res = fn(payload)
+      return stageStr(0, res == null ? '' : String(res))
     }
   }
 
@@ -712,12 +937,26 @@ export function createWebBridge(options = {}) {
       return this
     },
 
-    /** Removes all active DOM/hash listeners, timers, RAFs, fetches, and closes audio contexts. */
+    /** Registers a bridge-scoped JS interop handler callable via `web.interop.CallJs(name, payload)`. */
+    registerHostFunc(name, fn) {
+      hostFuncs.set(String(name), fn)
+      return this
+    },
+
+    /** Unregisters a bridge-scoped JS interop handler. */
+    unregisterHostFunc(name) {
+      hostFuncs.delete(String(name))
+      return this
+    },
+
+    /** Removes all active DOM/hash/popstate/resize listeners, timers, RAFs, fetches, sockets, and closes audio contexts. */
     dispose() {
       for (const entry of listeners.values()) {
         entry.node.removeEventListener(entry.eventType, entry.fn)
       }
       listeners.clear()
+      for (const obs of resizeObservers.values()) obs.disconnect()
+      resizeObservers.clear()
       for (const h of timers.values()) clearTimeout(h)
       timers.clear()
       const cancelRaf = win.cancelAnimationFrame ?? clearTimeout
@@ -729,8 +968,16 @@ export function createWebBridge(options = {}) {
         }
       }
       hashListeners.clear()
+      for (const fn of popStateListeners.values()) {
+        if (typeof win.removeEventListener === 'function') {
+          win.removeEventListener('popstate', fn)
+        }
+      }
+      popStateListeners.clear()
       for (const ctrl of fetches.values()) ctrl.abort()
       fetches.clear()
+      for (const ws of sockets.values()) ws.close()
+      sockets.clear()
       for (const ctx of audioCtxs.values()) ctx.close?.()
       audioCtxs.clear()
       audioNodes.clear()
@@ -742,11 +989,14 @@ export function createWebBridge(options = {}) {
       return {
         nodes: nodes.size,
         listeners: listeners.size,
+        resizeObservers: resizeObservers.size,
         timers: timers.size,
         rafs: rafs.size,
         hashListeners: hashListeners.size,
+        popStateListeners: popStateListeners.size,
         canvasCtxs: canvasCtxs.size,
         fetches: fetches.size,
+        sockets: sockets.size,
         audioCtxs: audioCtxs.size
       }
     }

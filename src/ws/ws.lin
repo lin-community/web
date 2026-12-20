@@ -1,0 +1,108 @@
+//! WebSocket client bindings and headless simulation mock.
+
+pub const WS_CONNECTING: I32 = 0i32
+pub const WS_OPEN: I32 = 1i32
+pub const WS_CLOSING: I32 = 2i32
+pub const WS_CLOSED: I32 = 3i32
+
+/// Opaque handle to a WebSocket connection.
+pub struct WsId {
+	pub raw: I32
+}
+
+def WsId {
+	pub fun Invalid() -> WsId {
+		WsId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def WsId: Eq {
+	pub fun Eq(self, other: WsId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def WsId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Opens a new WebSocket connection to `url`.
+pub fun Connect(url: String) -> WsId {
+	implConnect(url)
+}
+
+/// Sends a text message over an open WebSocket.
+pub fun Send(id: WsId, msg: String) {
+	implSend(id, msg)
+}
+
+/// Closes a WebSocket connection and decrements active socket count.
+pub fun Close(id: WsId) {
+	implClose(id)
+}
+
+/// Returns the current readyState (`WS_CONNECTING`..`WS_CLOSED`).
+pub fun ReadyState(id: WsId) -> I32 {
+	implReadyState(id)
+}
+
+/// Registers an `open` callback for `id`.
+pub fun OnOpen(id: WsId, cb: () -> Unit) {
+	implOnOpen(id, cb)
+}
+
+/// Registers a `message` callback for `id`.
+pub fun OnMessage(id: WsId, cb: (String) -> Unit) {
+	implOnMessage(id, cb)
+}
+
+/// Registers a `close` callback receiving `(code, reason)` for `id`.
+pub fun OnClose(id: WsId, cb: (I32, String) -> Unit) {
+	implOnClose(id, cb)
+}
+
+/// Registers an `error` callback for `id`.
+pub fun OnError(id: WsId, cb: (String) -> Unit) {
+	implOnError(id, cb)
+}
+
+/// Returns the number of currently active (non-closed) WebSocket handles.
+pub fun ActiveSocketCount() -> I64 {
+	implActiveSocketCount()
+}
+
+/// Simulates connection open in headless mode.
+pub fun SimulateOpen(id: WsId) {
+	implSimulateOpen(id)
+}
+
+/// Simulates an incoming server message in headless mode.
+pub fun SimulateMessage(id: WsId, msg: String) {
+	implSimulateMessage(id, msg)
+}
+
+/// Simulates remote close in headless mode.
+pub fun SimulateClose(id: WsId, code: I32, reason: String) {
+	implSimulateClose(id, code, reason)
+}
+
+/// Simulates a socket error in headless mode.
+pub fun SimulateError(id: WsId, err: String) {
+	implSimulateError(id, err)
+}
+
+/// Returns a snapshot of messages sent via `Send(id, ...)` in headless mode.
+pub fun SentMessages(id: WsId) -> List[String] {
+	implSentMessages(id)
+}
+
+/// Resets WebSocket mock state.
+pub fun Reset() {
+	implReset()
+}
