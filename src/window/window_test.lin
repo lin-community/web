@@ -22,11 +22,9 @@ fun TestTimersAndRaf(t: ^testing.Test) {
 	}
 	let t1 = SetTimeout(10i32, () => {
 		log.fired += 1
-		return
 	})
 	let t2 = SetTimeout(20i32, () => {
 		log.cancelled += 1
-		return
 	})
 	t.Assert(t1.IsValid())
 	t.Equal(ActiveTimerCount(), 2)
@@ -40,17 +38,11 @@ fun TestTimersAndRaf(t: ^testing.Test) {
 	t.Equal(ActiveTimerCount(), 0)
 
 	let r1 = RequestAnimationFrame((ts: F64) => {
-
 		log.lastTs = ts
-		return
 	})
-
 	let r2 = RequestAnimationFrame((_ts: F64) => {
-
 		log.cancelled += 1
-		return
 	})
-
 	t.Assert(r1.IsValid())
 	t.Equal(ActiveRafCount(), 2)
 	CancelAnimationFrame(r2)
@@ -76,7 +68,7 @@ fun TestLocationHashAndStorage(t: ^testing.Test) {
 		lastHash: ""
 		hashCount: 0
 	}
-	let lid = OnHashChange((h) => {
+	let lid = OnHashChange((h: String) => {
 		log.lastHash = h
 		log.hashCount += 1
 	})
@@ -99,10 +91,10 @@ fun TestLocationHashAndStorage(t: ^testing.Test) {
 	t.Equal(log.hashCount, 2)
 
 	StorageSet("theme", "dark")
-	t.Equal(StorageGet("theme") ?? "", "dark")
+	t.Equal(StorageGet("theme"), .Some("dark"))
 	t.Equal(StorageLen(), 1)
 	StorageRemove("theme")
-	t.Assert(StorageGet("theme") == .None)
+	t.Equal(StorageGet("theme"), .None)
 	t.Equal(StorageLen(), 0)
 	StorageSet("a", "1")
 	StorageSet("b", "2")

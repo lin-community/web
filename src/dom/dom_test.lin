@@ -34,9 +34,9 @@ fun TestDomTreeAndHtmlSerialization(t: ^testing.Test) {
 
 	SetStyle(div, "color", "red")
 	SetStyle(div, "display", "flex")
-	t.Equal(GetStyle(div, "color") ?? "", "red")
+	t.Equal(GetStyle(div, "color"), .Some("red"))
 	RemoveStyle(div, "color")
-	t.Assert(GetStyle(div, "color") == .None)
+	t.Equal(GetStyle(div, "color"), .None)
 
 	let txt = CreateText("Hello <World> & \"Lin\"")
 	let cmt = CreateComment("anchor")
@@ -75,18 +75,18 @@ fun TestDomFragmentAndInsertBeforeIdentity(t: ^testing.Test) {
 	t.Equal(ToHtml(ul), "<ul><li>A</li><li>B</li><!--end--></ul>")
 
 	// Reordering existing node via InsertBefore preserves NodeId identity
-	let li2Before = li2.raw
+	let li2Before = li2
 	InsertBefore(ul, li2, li1)
-	t.Equal(li2.raw, li2Before)
+	t.Equal(li2, li2Before)
 	t.Equal(ToHtml(ul), "<ul><li>B</li><li>A</li><!--end--></ul>")
 
 	// Sibling & parent traversal
-	t.Assert(ParentNode(li2) ?? NodeId.Invalid() == ul)
-	t.Assert(FirstChild(ul) ?? NodeId.Invalid() == li2)
-	t.Assert(NextSibling(li2) ?? NodeId.Invalid() == li1)
+	t.Equal(ParentNode(li2), .Some(ul))
+	t.Equal(FirstChild(ul), .Some(li2))
+	t.Equal(NextSibling(li2), .Some(li1))
 
 	RemoveNode(li1)
-	t.Assert(ParentNode(li1) == .None)
+	t.Equal(ParentNode(li1), .None)
 	t.Equal(ToHtml(ul), "<ul><li>B</li><!--end--></ul>")
 }
 
@@ -114,42 +114,24 @@ fun TestDomControlledFormAndEventsLeakFree(t: ^testing.Test) {
 		submitCount: 0
 	}
 
-	let onInput = (e: Event) => {
-
+	let l1 = Listen(input, "input", (e: Event) => {
 		log.lastVal = e.value
-	}
-
-	let onKey = (e: Event) => {
-
+	})
+	let l2 = Listen(input, "keydown", (e: Event) => {
 		log.lastKey = e.key
-	}
-
-	let onCheck = (e: Event) => {
-
+	})
+	let l3 = Listen(check, "change", (e: Event) => {
 		log.lastChecked = e.checked
-	}
-
-	let onBtnClick = (_e: Event) => {
-
+	})
+	let l4 = Listen(btn, "click", (_e: Event) => {
 		log.clickCount += 1
-	}
-
-	let onFormClick = (_e: Event) => {
-
+	})
+	let l5 = Listen(form, "click", (_e: Event) => {
 		log.bubbledClicks += 1
-	}
-
-	let onSubmit = (_e: Event) => {
-
+	})
+	let l6 = Listen(form, "submit", (_e: Event) => {
 		log.submitCount += 1
-	}
-
-	let l1 = Listen(input, "input", onInput)
-	let l2 = Listen(input, "keydown", onKey)
-	let l3 = Listen(check, "change", onCheck)
-	let l4 = Listen(btn, "click", onBtnClick)
-	let l5 = Listen(form, "click", onFormClick)
-	let l6 = Listen(form, "submit", onSubmit)
+	})
 
 	t.Equal(ActiveListenerCount(), 6)
 	t.Equal(NodeListenerCount(input), 2)
@@ -203,9 +185,9 @@ fun TestDomQuerySelector(t: ^testing.Test) {
 	AppendChild(app, c2)
 	AppendChild(body, app)
 
-	t.Assert(QuerySelector("#app") ?? NodeId.Invalid() == app)
-	t.Assert(QuerySelector(".toggle") ?? NodeId.Invalid() == c1)
-	t.Assert(QuerySelector("input.new-todo") ?? NodeId.Invalid() == c2)
+	t.Equal(QuerySelector("#app"), .Some(app))
+	t.Equal(QuerySelector(".toggle"), .Some(c1))
+	t.Equal(QuerySelector("input.new-todo"), .Some(c2))
 	t.Equal(QuerySelectorAll(app, "input").Len(), 2)
 	t.Equal(QuerySelectorAll(app, "input[type=\"checkbox\"]").Len(), 1)
 }
