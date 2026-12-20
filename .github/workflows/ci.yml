@@ -47,8 +47,8 @@ jobs:
       - name: Run tests
         run: lin test
 
-      - name: Build (js-web)
-        run: lin build --target js-web -o .lin/web.mjs
+      - name: Build (js-none)
+        run: lin build --target js-none -o .lin/web.mjs
 
       - name: Build (wasm32-none)
         run: lin build --target wasm32-none -o .lin/web.wasm

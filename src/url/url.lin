@@ -1,4 +1,4 @@
-//! Pure Lin URL percent-encoding/decoding and query string utilities (native, js-web, wasm32-none).
+//! Pure Lin URL percent-encoding/decoding and query string utilities (native, js-none, wasm32-none).
 
 import std.strings
 

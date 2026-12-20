@@ -1,5 +1,5 @@
 // Zero-dependency native ESM host bridge for `lin-community/web`.
-// Supports both Lin `js-none` (`--target js-web`) and `wasm32-none` outputs.
+// Supports both Lin `js-none` and `wasm32-none` outputs.
 
 const td = new TextDecoder()
 const te = new TextEncoder()
@@ -1089,7 +1089,7 @@ export function createWebBridge(options = {}) {
   return {
     imports,
 
-    /** Installs all host functions on `globalThis` (required for Lin `js-none` / `--target js-web`). */
+    /** Installs all host functions on `globalThis` (required for Lin `js-none`). */
     installGlobals() {
       for (const [k, v] of Object.entries(imports)) {
         globalThis[k] = v
@@ -1189,7 +1189,7 @@ function resolveModuleHref(url) {
 }
 
 /**
- * Loads a Lin `--target js-web` (`.mjs`) module, attaches the host bridge, and invokes `entry` if exported.
+ * Loads a Lin `--target js-none` (`.mjs`) module, attaches the host bridge, and invokes `entry` if exported.
  * Relative string URLs are resolved against `window.location.href` in browsers (or pass `new URL(..., import.meta.url)`).
  * @param {string | URL} url
  * @param {{ entry?: string, root?: Element | null, window?: Window, document?: Document }} [options]
@@ -1231,7 +1231,7 @@ export async function loadLinWasm(source, options = {}) {
 }
 
 /**
- * Auto-loads either a `.wasm` (`wasm32-none`) or `.mjs` (`js-web`) Lin artifact.
+ * Auto-loads either a `.wasm` (`wasm32-none`) or `.mjs` (`js-none`) Lin artifact.
  * @param {string | URL} url
  * @param {{ entry?: string, root?: Element | null, window?: Window, document?: Document }} [options]
  */

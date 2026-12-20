@@ -1,4 +1,4 @@
-//! Browser DOM backend for `js-none` (`--target js-web`) and `wasm32-none`.
+//! Browser DOM backend for `js-none` and `wasm32-none`.
 @file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
 @file:Unsafe
 

@@ -1,14 +1,14 @@
 # web (`lin-community/web`)
 
-Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev) (`0.18.0+`).
+Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev) (`0.20.0+`).
 
 ## Architecture
 
 `web` separates all browser APIs behind opaque integer Handle tables (`NodeId`, `EventId`, `TimerId`, `RafId`, `CanvasCtxId`, `FetchId`, `AudioCtxId`, `AudioNodeId`) and switches implementations at compile time via `@file:When(...)`:
 
-- **Browser Backend (`js-none` / `--target js-web` & `wasm32-none`)**:
+- **Browser Backend (`js-none` & `wasm32-none`)**:
   - Uses `@Extern` host calls and `@Export` dispatch hooks over linear memory (`fixed (s) { s.AsPtr() }` + `TextDecoder`/`TextEncoder` staging).
-  - Paired with the zero-dependency native ESM host bridge [`bridge/lin-web.mjs`](bridge/lin-web.mjs), which works identically for both `.mjs` (`js-web`) and `.wasm` (`wasm32-none`) builds.
+  - Paired with the zero-dependency native ESM host bridge [`bridge/lin-web.mjs`](bridge/lin-web.mjs), which works identically for both `.mjs` (`js-none`) and `.wasm` (`wasm32-none`) builds.
 - **Native Headless / SSR Backend (default `lin test` / native targets)**:
   - Pure Lin in-memory DOM tree supporting `ToHtml()` / `InnerHtml()` HTML serialization, `QuerySelector` / `QuerySelectorAll`, controlled form properties (`value`, `checked`, `disabled`), event bubbling, programmatic event dispatch (`DispatchClick`, `DispatchInput`, `DispatchChange`, `DispatchCheck`, `DispatchKeyDown`, `DispatchSubmit`, `DispatchHashChange`), and active listener/timer leak counters.
 
@@ -47,7 +47,7 @@ dom.AppendChild(ul, li)
 let html = dom.ToHtml(ul) // "<ul><li>Hello Lin Web</li></ul>"
 ```
 
-### Browser (`--target js-web` or `--target wasm32-none`)
+### Browser (`--target js-none` or `--target wasm32-none`)
 
 Export a `Mount` entry point in your Lin app:
 
@@ -70,7 +70,7 @@ pub fun Main() -> I64 {
 Build and load in HTML with zero bundler:
 
 ```powershell
-lin build --target js-web -o dist/app.mjs
+lin build --target js-none -o dist/app.mjs
 # or: lin build --target wasm32-none -o dist/app.wasm
 ```
 
@@ -87,7 +87,7 @@ lin build --target js-web -o dist/app.mjs
 lin fmt --check
 lin check --deny-warnings
 lin test --no-cache
-lin build --target js-web -o .lin/web.mjs
+lin build --target js-none -o .lin/web.mjs
 lin build --target wasm32-none -o .lin/web.wasm
 ```
 
