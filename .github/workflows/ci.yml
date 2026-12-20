@@ -44,7 +44,14 @@ jobs:
       - name: Type check
         run: lin check --deny-warnings
 
-      - name: Run tests
+      - name: Run tests (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: '"$HOME/.lin/bin/lin" test'
+
+      - name: Run tests (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: lin test
 
       - name: Build (js-none)
