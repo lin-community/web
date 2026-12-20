@@ -753,14 +753,25 @@ export function createWebBridge(options = {}) {
   }
 }
 
+function resolveModuleHref(url) {
+  if (url instanceof URL) return url.href
+  const s = String(url)
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return s
+  if (typeof globalThis.location?.href === 'string') {
+    return new URL(s, globalThis.location.href).href
+  }
+  return s
+}
+
 /**
  * Loads a Lin `--target js-web` (`.mjs`) module, attaches the host bridge, and invokes `entry` if exported.
+ * Relative string URLs are resolved against `window.location.href` in browsers (or pass `new URL(..., import.meta.url)`).
  * @param {string | URL} url
  * @param {{ entry?: string, root?: Element | null, window?: Window, document?: Document }} [options]
  */
 export async function loadLinJs(url, options = {}) {
   const bridge = createWebBridge(options).installGlobals()
-  const href = url instanceof URL ? url.href : url
+  const href = resolveModuleHref(url)
   const mod = await import(href)
   bridge.attach(mod)
   const entry = options.entry ?? 'Mount'
