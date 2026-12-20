@@ -51,7 +51,7 @@ fun TestDomTreeAndHtmlSerialization(t: ^testing.Test) {
 	AppendChild(body, div)
 
 	t.Equal(GetText(div), "Hello <World> & \"Lin\"")
-	let expectedHtml = "<div class=\"container dark\" style=\"display: flex\" id=\"app\">Hello &lt;World&gt; &amp; \"Lin\"<!--anchor--><input type=\"checkbox\" checked disabled></div>"
+	let expectedHtml = "<div class=\"container dark\" style=\"display: flex\" id=\"app\">Hello &lt;World&gt; &amp; &quot;Lin&quot;<!--anchor--><input type=\"checkbox\" checked disabled></div>"
 	t.Equal(ToHtml(div), expectedHtml)
 }
 
@@ -355,4 +355,40 @@ fun TestDomHeadMouseModsStopPropAndIntersection(t: ^testing.Test) {
 	t.Equal(ActiveIntersectionObserverCount(), 0)
 	DispatchIntersection(child, false, 0.0)
 	t.Equal(log.intersectCount, 1)
+}
+
+@Test
+fun TestDomXssEscapingAndRawStyleScript(t: ^testing.Test) {
+	Reset()
+	let p = CreateElement("p")
+	SetAttr(p, "title", "\" onmouseover='alert(1)' <tag>&")
+	SetText(p, "<script>alert('xss' & \"1\")</script>")
+	let html = ToHtml(p)
+	t.Equal(html, "<p title=\"&quot; onmouseover=&#39;alert(1)&#39; &lt;tag&gt;&amp;\">&lt;script&gt;alert(&#39;xss&#39; &amp; &quot;1&quot;)&lt;/script&gt;</p>")
+	t.Equal(InnerHtml(p), "&lt;script&gt;alert(&#39;xss&#39; &amp; &quot;1&quot;)&lt;/script&gt;")
+
+	// Comment breakout prevention
+	let cmt = CreateComment("safe --> <script>x</script>")
+	t.Equal(ToHtml(cmt), "<!--safe --&gt; <script>x</script>-->")
+
+	// <style> and <script> preserve valid CSS/JS syntax while neutralizing closing-tag breakout
+	let styleEl = CreateElement("style")
+	SetText(styleEl, ".a > .b { content: \"hi\"; } </STYLE><script>evil()</script>")
+	t.Equal(ToHtml(styleEl), "<style>.a > .b { content: \"hi\"; } <\\/STYLE><script>evil()</script></style>")
+
+	let scriptEl = CreateElement("script")
+	SetText(scriptEl, "if (a < b && c > d) { console.log('</script>'); }")
+	t.Equal(ToHtml(scriptEl), "<script>if (a < b && c > d) { console.log('<\\/script>'); }</script>")
+
+	// Large string (>128KB) round-trip in headless DOM
+	var big = StringBuilder.New()
+	for _i in 0..16384 {
+		big.Append("0123456789abcdef")
+	}
+	let bigStr = big.Build()
+	t.Equal(bigStr.Len(), 262144)
+	let bigEl = CreateElement("div")
+	SetText(bigEl, bigStr)
+	t.Equal(GetText(bigEl).Len(), 262144)
+	t.Equal(InnerHtml(bigEl).Len(), 262144)
 }

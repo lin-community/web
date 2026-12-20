@@ -132,10 +132,15 @@ export function createWebBridge(options = {}) {
   const imports = {
     // --- Linear memory string staging ---
     __lin_web_copy_staged(slot, dstPtr, len) {
-      const bytes = staged[Number(slot)]
+      const idx = Number(slot)
+      const bytes = staged[idx]
       const n = Number(len)
       if (!bytes || n <= 0) return
       getU8().set(bytes.subarray(0, n), Number(dstPtr))
+      // Release large staged buffers immediately after copy to avoid retaining multi-MB responses.
+      if (bytes.byteLength > 65536) {
+        staged[idx] = new Uint8Array(0)
+      }
     },
 
     // --- DOM ---

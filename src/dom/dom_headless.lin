@@ -870,6 +870,10 @@ fun EscapeHtmlText(s: String, var sb: StringBuilder) {
 			sb.Append("&lt;")
 		} else if b == 62u8 {
 			sb.Append("&gt;")
+		} else if b == 34u8 {
+			sb.Append("&quot;")
+		} else if b == 39u8 {
+			sb.Append("&#39;")
 		} else {
 			sb.AppendByte(b)
 		}
@@ -884,6 +888,8 @@ fun EscapeHtmlAttr(s: String, var sb: StringBuilder) {
 			sb.Append("&amp;")
 		} else if b == 34u8 {
 			sb.Append("&quot;")
+		} else if b == 39u8 {
+			sb.Append("&#39;")
 		} else if b == 60u8 {
 			sb.Append("&lt;")
 		} else if b == 62u8 {
@@ -892,6 +898,27 @@ fun EscapeHtmlAttr(s: String, var sb: StringBuilder) {
 			sb.AppendByte(b)
 		}
 	}
+}
+
+fun EscapeRawText(s: String, closingTag: String, var sb: StringBuilder) {
+	let lower = s.ToLower()
+	let needle = "</" + closingTag
+	let n = s.Len()
+	let m = needle.Len()
+	var i = 0
+	for i < n {
+		if i + m <= n && lower.Slice(i, i + m) == needle {
+			sb.Append("<\\/")
+			i += 2
+		} else {
+			sb.AppendByte(s.ByteAt(i))
+			i += 1
+		}
+	}
+}
+
+fun EscapeCommentText(s: String, var sb: StringBuilder) {
+	sb.Append(s.Replace("-->", "--&gt;"))
 }
 
 fun IsVoidTag(tag: String) -> Bool {
@@ -920,7 +947,7 @@ fun SerializeNode(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
 		.Text => EscapeHtmlText(n.text, var sb)
 		.Comment => {
 			sb.Append("<!--")
-			sb.Append(n.text)
+			EscapeCommentText(n.text, var sb)
 			sb.Append("-->")
 		}
 		.Fragment => {
@@ -974,6 +1001,17 @@ fun SerializeNode(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
 				EscapeHtmlText(n.value, var sb)
 			} else if n.hasRawInnerHtml && n.children.Len() == 0 {
 				sb.Append(n.rawInnerHtml)
+			} else if n.tag == "style" || n.tag == "script" {
+				for i in 0..n.children.Len() {
+					if let .Some(cid) = n.children.Get(i) {
+						if let .Some(c) = st.nodes.Get(cid) {
+							match c.kind {
+								.Text => EscapeRawText(c.text, n.tag, var sb)
+								_ => SerializeNode(st, c, var sb)
+							}
+						}
+					}
+				}
 			} else {
 				for i in 0..n.children.Len() {
 					if let .Some(cid) = n.children.Get(i) {
@@ -1012,7 +1050,14 @@ fun implInnerHtml(node: NodeId) -> String {
 	for i in 0..n.children.Len() {
 		if let .Some(cid) = n.children.Get(i) {
 			if let .Some(c) = st.nodes.Get(cid) {
-				SerializeNode(st, c, var sb)
+				if n.tag == "style" || n.tag == "script" {
+					match c.kind {
+						.Text => EscapeRawText(c.text, n.tag, var sb)
+						_ => SerializeNode(st, c, var sb)
+					}
+				} else {
+					SerializeNode(st, c, var sb)
+				}
 			}
 		}
 	}
