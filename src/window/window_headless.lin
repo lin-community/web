@@ -1,0 +1,276 @@
+//! Native headless mock backend for `web.window`.
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+import web.dom
+
+struct TimerEntry {
+	id: I32
+	delayMs: I32
+	cb: () -> Unit
+	active: Bool
+}
+
+struct RafEntry {
+	id: I32
+	cb: (F64) -> Unit
+	active: Bool
+}
+
+struct HashListener {
+	id: I32
+	cb: (String) -> Unit
+	active: Bool
+}
+
+struct WindowState {
+	nextTimerId: I32
+	nextRafId: I32
+	nextHashId: I32
+	timers: Map[I32, ^TimerEntry]
+	activeTimerCount: I64
+	rafs: Map[I32, ^RafEntry]
+	activeRafCount: I64
+	hashListeners: Map[I32, ^HashListener]
+	activeHashCount: I64
+	origin: String
+	pathname: String
+	hash: String
+	storage: Map[String, String]
+	logs: List[String]
+}
+
+unsafe var gWin: ?^WindowState = .None
+
+fun EnsureWin() -> ^WindowState {
+	if let .Some(st) = gWin {
+		return st
+	}
+	let st = box WindowState{
+		nextTimerId: 1i32
+		nextRafId: 1i32
+		nextHashId: 1i32
+		timers: Map[I32, ^TimerEntry].New()
+		activeTimerCount: 0
+		rafs: Map[I32, ^RafEntry].New()
+		activeRafCount: 0
+		hashListeners: Map[I32, ^HashListener].New()
+		activeHashCount: 0
+		origin: "http://localhost"
+		pathname: "/"
+		hash: ""
+		storage: Map[String, String].New()
+		logs: List[String].New()
+	}
+	gWin = .Some(st)
+	st
+}
+
+fun NormalizeHash(hash: String) -> String {
+	if hash == "" { return "" }
+	if hash.StartsWith("#") { return hash }
+	"#" + hash
+}
+
+fun implSetTimeout(delayMs: I32, cb: () -> Unit) -> TimerId {
+	let st = EnsureWin()
+	let id = st.nextTimerId
+	st.nextTimerId += 1i32
+	let entry = box TimerEntry{
+		id: id
+		delayMs: delayMs
+		cb: cb
+		active: true
+	}
+	st.timers.Set(id, entry)
+	st.activeTimerCount += 1
+	TimerId{ raw: id }
+}
+
+fun implClearTimeout(id: TimerId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureWin()
+	if let .Some(entry) = st.timers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeTimerCount -= 1
+		}
+		_ = st.timers.Delete(id.raw)
+	}
+}
+
+fun implActiveTimerCount() -> I64 {
+	EnsureWin().activeTimerCount
+}
+
+fun implFlushTimers() {
+	let st = EnsureWin()
+	var keys = st.timers.Keys()
+	keys.Sort()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.timers.Get(k) {
+				if entry.active {
+					entry.active = false
+					st.activeTimerCount -= 1
+					_ = st.timers.Delete(k)
+					let f = entry.cb
+					f()
+				}
+			}
+		}
+	}
+}
+
+fun implRequestAnimationFrame(cb: (F64) -> Unit) -> RafId {
+	let st = EnsureWin()
+	let id = st.nextRafId
+	st.nextRafId += 1i32
+	let entry = box RafEntry{ id: id; cb: cb; active: true }
+	st.rafs.Set(id, entry)
+	st.activeRafCount += 1
+	RafId{ raw: id }
+}
+
+fun implCancelAnimationFrame(id: RafId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureWin()
+	if let .Some(entry) = st.rafs.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeRafCount -= 1
+		}
+		_ = st.rafs.Delete(id.raw)
+	}
+}
+
+fun implActiveRafCount() -> I64 {
+	EnsureWin().activeRafCount
+}
+
+fun implFlushAnimationFrames(timestampMs: F64) {
+	let st = EnsureWin()
+	var keys = st.rafs.Keys()
+	keys.Sort()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.rafs.Get(k) {
+				if entry.active {
+					entry.active = false
+					st.activeRafCount -= 1
+					_ = st.rafs.Delete(k)
+					let f = entry.cb
+					f(timestampMs)
+				}
+			}
+		}
+	}
+}
+
+fun implGetLocationHref() -> String {
+	let st = EnsureWin()
+	st.origin + st.pathname + st.hash
+}
+
+fun implGetPathname() -> String {
+	EnsureWin().pathname
+}
+
+fun implSetPathname(path: String) {
+	let st = EnsureWin()
+	st.pathname = if path == "" { "/" } else { path }
+}
+
+fun implGetHash() -> String {
+	EnsureWin().hash
+}
+
+fun FireHashListeners(st: ^WindowState, hash: String) {
+	var keys = st.hashListeners.Keys()
+	keys.Sort()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.hashListeners.Get(k) {
+				if entry.active {
+					let f = entry.cb
+					f(hash)
+				}
+			}
+		}
+	}
+}
+
+fun implSetHash(hash: String) {
+	let st = EnsureWin()
+	let norm = NormalizeHash(hash)
+	if st.hash != norm {
+		st.hash = norm
+		FireHashListeners(st, norm)
+	}
+}
+
+fun implOnHashChange(cb: (String) -> Unit) -> dom.EventId {
+	let st = EnsureWin()
+	let id = st.nextHashId
+	st.nextHashId += 1i32
+	let entry = box HashListener{ id: id; cb: cb; active: true }
+	st.hashListeners.Set(id, entry)
+	st.activeHashCount += 1
+	dom.EventId{ raw: id }
+}
+
+fun implOffHashChange(id: dom.EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureWin()
+	if let .Some(entry) = st.hashListeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeHashCount -= 1
+		}
+		_ = st.hashListeners.Delete(id.raw)
+	}
+}
+
+fun implActiveHashListenerCount() -> I64 {
+	EnsureWin().activeHashCount
+}
+
+fun implDispatchHashChange(newHash: String) {
+	let st = EnsureWin()
+	let norm = NormalizeHash(newHash)
+	st.hash = norm
+	FireHashListeners(st, norm)
+}
+
+fun implStorageGet(key: String) -> ?String {
+	EnsureWin().storage.Get(key)
+}
+
+fun implStorageSet(key: String, value: String) {
+	let st = EnsureWin()
+	st.storage.Set(key, value)
+}
+
+fun implStorageRemove(key: String) {
+	let st = EnsureWin()
+	_ = st.storage.Delete(key)
+}
+
+fun implStorageClear() {
+	let st = EnsureWin()
+	st.storage = Map[String, String].New()
+}
+
+fun implStorageLen() -> I64 {
+	EnsureWin().storage.Len()
+}
+
+fun implConsoleLog(msg: String) {
+	let st = EnsureWin()
+	st.logs.Push(msg)
+}
+
+fun implReset() {
+	gWin = .None
+	_ = EnsureWin()
+}

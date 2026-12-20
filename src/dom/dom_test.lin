@@ -1,0 +1,211 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+struct EventLog {
+	lastVal: String
+	lastKey: String
+	lastChecked: Bool
+	clickCount: I64
+	bubbledClicks: I64
+	submitCount: I64
+}
+
+@Test
+fun TestDomTreeAndHtmlSerialization(t: ^testing.Test) {
+	Reset()
+	let body = DocumentBody()
+	t.Assert(body.IsValid())
+	t.Equal(TagName(body), "body")
+	t.Equal(NodeKind(body), "element")
+
+	let div = CreateElement("DIV")
+	t.Equal(TagName(div), "div")
+	SetAttr(div, "id", "app")
+	AddClass(div, "container")
+	AddClass(div, "active")
+	AddClass(div, "active")
+	t.Assert(HasClass(div, "container"))
+	t.Assert(HasClass(div, "active"))
+	RemoveClass(div, "active")
+	t.Assert(!HasClass(div, "active"))
+	ToggleClass(div, "dark", true)
+	t.Assert(HasClass(div, "dark"))
+
+	SetStyle(div, "color", "red")
+	SetStyle(div, "display", "flex")
+	t.Equal(GetStyle(div, "color") ?? "", "red")
+	RemoveStyle(div, "color")
+	t.Assert(GetStyle(div, "color") == .None)
+
+	let txt = CreateText("Hello <World> & \"Lin\"")
+	let cmt = CreateComment("anchor")
+	let inp = CreateElement("input")
+	SetAttr(inp, "type", "checkbox")
+	SetChecked(inp, true)
+	SetDisabled(inp, true)
+
+	AppendChild(div, txt)
+	AppendChild(div, cmt)
+	AppendChild(div, inp)
+	AppendChild(body, div)
+
+	t.Equal(GetText(div), "Hello <World> & \"Lin\"")
+	let expectedHtml = "<div class=\"container dark\" style=\"display: flex\" id=\"app\">Hello &lt;World&gt; &amp; \"Lin\"<!--anchor--><input type=\"checkbox\" checked disabled></div>"
+	t.Equal(ToHtml(div), expectedHtml)
+}
+
+@Test
+fun TestDomFragmentAndInsertBeforeIdentity(t: ^testing.Test) {
+	Reset()
+	let ul = CreateElement("ul")
+	let anchor = CreateComment("end")
+	AppendChild(ul, anchor)
+
+	let frag = CreateFragment()
+	let li1 = CreateElement("li")
+	SetText(li1, "A")
+	let li2 = CreateElement("li")
+	SetText(li2, "B")
+	AppendChild(frag, li1)
+	AppendChild(frag, li2)
+
+	InsertBefore(ul, frag, anchor)
+	t.Equal(Children(frag).Len(), 0)
+	t.Equal(ToHtml(ul), "<ul><li>A</li><li>B</li><!--end--></ul>")
+
+	// Reordering existing node via InsertBefore preserves NodeId identity
+	let li2Before = li2.raw
+	InsertBefore(ul, li2, li1)
+	t.Equal(li2.raw, li2Before)
+	t.Equal(ToHtml(ul), "<ul><li>B</li><li>A</li><!--end--></ul>")
+
+	// Sibling & parent traversal
+	t.Assert(ParentNode(li2) ?? NodeId.Invalid() == ul)
+	t.Assert(FirstChild(ul) ?? NodeId.Invalid() == li2)
+	t.Assert(NextSibling(li2) ?? NodeId.Invalid() == li1)
+
+	RemoveNode(li1)
+	t.Assert(ParentNode(li1) == .None)
+	t.Equal(ToHtml(ul), "<ul><li>B</li><!--end--></ul>")
+}
+
+@Test
+fun TestDomControlledFormAndEventsLeakFree(t: ^testing.Test) {
+	Reset()
+	let body = DocumentBody()
+	let form = CreateElement("form")
+	let input = CreateElement("input")
+	SetAttr(input, "type", "text")
+	let check = CreateElement("input")
+	SetAttr(check, "type", "checkbox")
+	let btn = CreateElement("button")
+	AppendChild(form, input)
+	AppendChild(form, check)
+	AppendChild(form, btn)
+	AppendChild(body, form)
+
+	let log = box EventLog{
+		lastVal: ""
+		lastKey: ""
+		lastChecked: false
+		clickCount: 0
+		bubbledClicks: 0
+		submitCount: 0
+	}
+
+	let onInput = (e: Event) => {
+
+		log.lastVal = e.value
+	}
+
+	let onKey = (e: Event) => {
+
+		log.lastKey = e.key
+	}
+
+	let onCheck = (e: Event) => {
+
+		log.lastChecked = e.checked
+	}
+
+	let onBtnClick = (_e: Event) => {
+
+		log.clickCount += 1
+	}
+
+	let onFormClick = (_e: Event) => {
+
+		log.bubbledClicks += 1
+	}
+
+	let onSubmit = (_e: Event) => {
+
+		log.submitCount += 1
+	}
+
+	let l1 = Listen(input, "input", onInput)
+	let l2 = Listen(input, "keydown", onKey)
+	let l3 = Listen(check, "change", onCheck)
+	let l4 = Listen(btn, "click", onBtnClick)
+	let l5 = Listen(form, "click", onFormClick)
+	let l6 = Listen(form, "submit", onSubmit)
+
+	t.Equal(ActiveListenerCount(), 6)
+	t.Equal(NodeListenerCount(input), 2)
+
+	DispatchInput(input, "Buy milk")
+	t.Equal(GetValue(input), "Buy milk")
+	t.Equal(log.lastVal, "Buy milk")
+
+	DispatchKeyDown(input, "Enter")
+	t.Equal(log.lastKey, "Enter")
+
+	DispatchCheck(check, true)
+	t.Assert(GetChecked(check))
+	t.Assert(log.lastChecked)
+
+	DispatchClick(btn)
+	t.Equal(log.clickCount, 1)
+	t.Equal(log.bubbledClicks, 1)
+
+	DispatchSubmit(form)
+	t.Equal(log.submitCount, 1)
+
+	// Unlisten all and verify zero leaks and no further firing
+	Unlisten(l1)
+	Unlisten(l2)
+	Unlisten(l3)
+	Unlisten(l4)
+	Unlisten(l5)
+	Unlisten(l6)
+	t.Equal(ActiveListenerCount(), 0)
+	t.Equal(NodeListenerCount(input), 0)
+
+	DispatchClick(btn)
+	t.Equal(log.clickCount, 1)
+	t.Equal(log.bubbledClicks, 1)
+}
+
+@Test
+fun TestDomQuerySelector(t: ^testing.Test) {
+	Reset()
+	let body = DocumentBody()
+	let app = CreateElement("div")
+	SetAttr(app, "id", "app")
+	let c1 = CreateElement("input")
+	SetAttr(c1, "type", "checkbox")
+	AddClass(c1, "toggle")
+	let c2 = CreateElement("input")
+	SetAttr(c2, "type", "text")
+	AddClass(c2, "new-todo")
+	AppendChild(app, c1)
+	AppendChild(app, c2)
+	AppendChild(body, app)
+
+	t.Assert(QuerySelector("#app") ?? NodeId.Invalid() == app)
+	t.Assert(QuerySelector(".toggle") ?? NodeId.Invalid() == c1)
+	t.Assert(QuerySelector("input.new-todo") ?? NodeId.Invalid() == c2)
+	t.Equal(QuerySelectorAll(app, "input").Len(), 2)
+	t.Equal(QuerySelectorAll(app, "input[type=\"checkbox\"]").Len(), 1)
+}

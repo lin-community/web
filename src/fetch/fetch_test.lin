@@ -1,0 +1,45 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+struct FetchLog {
+	status: I32
+	ok: Bool
+	body: String
+	err: String
+}
+
+@Test
+fun TestFetchMock(t: ^testing.Test) {
+	Reset()
+	MockResponse("/api/todos", 200i32, "[{\"id\":1}]")
+
+	let log = box FetchLog{
+		status: 0i32
+		ok: false
+		body: ""
+		err: ""
+	}
+	let id = Get("/api/todos", (res: FetchResponse) => {
+		log.status = res.status
+		log.ok = res.ok
+		log.body = res.body
+	})
+	t.Assert(id.IsValid())
+	t.Equal(log.status, 200i32)
+	t.Assert(log.ok)
+	t.Equal(log.body, "[{\"id\":1}]")
+
+	let miss = box FetchLog{
+		status: 0i32
+		ok: false
+		body: ""
+		err: ""
+	}
+	_ = Post("/api/missing", "{}", (res: FetchResponse) => {
+		miss.status = res.status
+		miss.err = res.error
+	})
+	t.Equal(miss.status, 404i32)
+	t.Assert(miss.err != "")
+}

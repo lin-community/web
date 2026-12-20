@@ -1,0 +1,76 @@
+//! Basic Fetch API bindings and headless request mock.
+
+/// Opaque handle to an in-flight fetch request.
+pub struct FetchId {
+	pub raw: I32
+}
+
+def FetchId {
+	pub fun Invalid() -> FetchId {
+		FetchId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def FetchId: Eq {
+	pub fun Eq(self, other: FetchId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def FetchId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Response payload delivered when a fetch completes or fails.
+pub struct FetchResponse {
+	pub status: I32
+	pub ok: Bool
+	pub body: String
+	pub error: String
+}
+
+/// Sends an HTTP request with `method`, `url`, and optional `body`.
+pub fun Request(method: String, url: String, body: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest(method, url, body, cb)
+}
+
+/// Sends an HTTP GET request.
+pub fun Get(url: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest("GET", url, "", cb)
+}
+
+/// Sends an HTTP POST request with a string body.
+pub fun Post(url: String, body: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	implRequest("POST", url, body, cb)
+}
+
+/// Aborts an in-flight fetch request.
+pub fun Abort(id: FetchId) {
+	implAbort(id)
+}
+
+/// Returns the number of currently active in-flight fetch requests.
+pub fun ActiveFetchCount() -> I64 {
+	implActiveFetchCount()
+}
+
+/// Registers a mock response for `url` in headless mode.
+pub fun MockResponse(url: String, status: I32, body: String) {
+	implMockResponse(url, status, body)
+}
+
+/// Clears all registered headless mock responses.
+pub fun ClearMocks() {
+	implClearMocks()
+}
+
+/// Resets fetch mock state.
+pub fun Reset() {
+	implReset()
+}

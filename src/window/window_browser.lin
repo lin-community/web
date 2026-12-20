@@ -1,0 +1,305 @@
+//! Browser backend for `web.window` (`js-none` & `wasm32-none`).
+@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:Unsafe
+
+import web.bridge
+import web.dom
+
+@Extern("__lin_web_win_set_timeout")
+fun host_win_set_timeout(timerId: I32, delayMs: I32)
+
+@Extern("__lin_web_win_clear_timeout")
+fun host_win_clear_timeout(timerId: I32)
+
+@Extern("__lin_web_win_raf")
+fun host_win_raf(rafId: I32)
+
+@Extern("__lin_web_win_cancel_raf")
+fun host_win_cancel_raf(rafId: I32)
+
+@Extern("__lin_web_win_get_href")
+fun host_win_get_href() -> I32
+
+@Extern("__lin_web_win_get_pathname")
+fun host_win_get_pathname() -> I32
+
+@Extern("__lin_web_win_set_pathname")
+fun host_win_set_pathname(ptr: *U8, len: I32)
+
+@Extern("__lin_web_win_get_hash")
+fun host_win_get_hash() -> I32
+
+@Extern("__lin_web_win_set_hash")
+fun host_win_set_hash(ptr: *U8, len: I32)
+
+@Extern("__lin_web_win_on_hashchange")
+fun host_win_on_hashchange(listenerId: I32)
+
+@Extern("__lin_web_win_off_hashchange")
+fun host_win_off_hashchange(listenerId: I32)
+
+@Extern("__lin_web_win_storage_get")
+fun host_win_storage_get(kPtr: *U8, kLen: I32) -> I32
+
+@Extern("__lin_web_win_storage_set")
+fun host_win_storage_set(kPtr: *U8, kLen: I32, vPtr: *U8, vLen: I32)
+
+@Extern("__lin_web_win_storage_remove")
+fun host_win_storage_remove(kPtr: *U8, kLen: I32)
+
+@Extern("__lin_web_win_storage_clear")
+fun host_win_storage_clear()
+
+@Extern("__lin_web_win_storage_len")
+fun host_win_storage_len() -> I32
+
+@Extern("__lin_web_win_console_log")
+fun host_win_console_log(ptr: *U8, len: I32)
+
+struct BrowserTimer {
+	id: I32
+	cb: () -> Unit
+	active: Bool
+}
+
+struct BrowserRaf {
+	id: I32
+	cb: (F64) -> Unit
+	active: Bool
+}
+
+struct BrowserHashListener {
+	id: I32
+	cb: (String) -> Unit
+	active: Bool
+}
+
+struct BrowserWinState {
+	nextTimerId: I32
+	nextRafId: I32
+	nextHashId: I32
+	timers: Map[I32, ^BrowserTimer]
+	activeTimers: I64
+	rafs: Map[I32, ^BrowserRaf]
+	activeRafs: I64
+	hashListeners: Map[I32, ^BrowserHashListener]
+	activeHash: I64
+}
+
+unsafe var gBrowserWin: ?^BrowserWinState = .None
+
+fun EnsureBrowserWin() -> ^BrowserWinState {
+	if let .Some(st) = gBrowserWin {
+		return st
+	}
+	let st = box BrowserWinState{
+		nextTimerId: 1i32
+		nextRafId: 1i32
+		nextHashId: 1i32
+		timers: Map[I32, ^BrowserTimer].New()
+		activeTimers: 0
+		rafs: Map[I32, ^BrowserRaf].New()
+		activeRafs: 0
+		hashListeners: Map[I32, ^BrowserHashListener].New()
+		activeHash: 0
+	}
+	gBrowserWin = .Some(st)
+	st
+}
+
+@Export("__lin_web_dispatch_timer")
+pub fun DispatchBrowserTimer(timerId: I32) {
+	let st = EnsureBrowserWin()
+	if let .Some(entry) = st.timers.Get(timerId) {
+		if entry.active {
+			entry.active = false
+			st.activeTimers -= 1
+			_ = st.timers.Delete(timerId)
+			let f = entry.cb
+			f()
+		}
+	}
+}
+
+@Export("__lin_web_dispatch_raf")
+pub fun DispatchBrowserRaf(rafId: I32, timestampMs: F64) {
+	let st = EnsureBrowserWin()
+	if let .Some(entry) = st.rafs.Get(rafId) {
+		if entry.active {
+			entry.active = false
+			st.activeRafs -= 1
+			_ = st.rafs.Delete(rafId)
+			let f = entry.cb
+			f(timestampMs)
+		}
+	}
+}
+
+@Export("__lin_web_dispatch_hashchange")
+pub fun DispatchBrowserHashChange(listenerId: I32, hashLen: I32) {
+	let st = EnsureBrowserWin()
+	let hash = bridge.PullString(hashLen)
+	if let .Some(entry) = st.hashListeners.Get(listenerId) {
+		if entry.active {
+			let f = entry.cb
+			f(hash)
+		}
+	}
+}
+
+fun implSetTimeout(delayMs: I32, cb: () -> Unit) -> TimerId {
+	let st = EnsureBrowserWin()
+	let id = st.nextTimerId
+	st.nextTimerId += 1i32
+	let entry = box BrowserTimer{ id: id; cb: cb; active: true }
+	st.timers.Set(id, entry)
+	st.activeTimers += 1
+	host_win_set_timeout(id, delayMs)
+	TimerId{ raw: id }
+}
+
+fun implClearTimeout(id: TimerId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserWin()
+	if let .Some(entry) = st.timers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeTimers -= 1
+		}
+		_ = st.timers.Delete(id.raw)
+	}
+	host_win_clear_timeout(id.raw)
+}
+
+fun implActiveTimerCount() -> I64 {
+	EnsureBrowserWin().activeTimers
+}
+
+fun implFlushTimers() {
+}
+
+fun implRequestAnimationFrame(cb: (F64) -> Unit) -> RafId {
+	let st = EnsureBrowserWin()
+	let id = st.nextRafId
+	st.nextRafId += 1i32
+	let entry = box BrowserRaf{ id: id; cb: cb; active: true }
+	st.rafs.Set(id, entry)
+	st.activeRafs += 1
+	host_win_raf(id)
+	RafId{ raw: id }
+}
+
+fun implCancelAnimationFrame(id: RafId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserWin()
+	if let .Some(entry) = st.rafs.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeRafs -= 1
+		}
+		_ = st.rafs.Delete(id.raw)
+	}
+	host_win_cancel_raf(id.raw)
+}
+
+fun implActiveRafCount() -> I64 {
+	EnsureBrowserWin().activeRafs
+}
+
+fun implFlushAnimationFrames(_timestampMs: F64) {
+}
+
+fun implGetLocationHref() -> String {
+	let len = host_win_get_href()
+	bridge.PullString(len)
+}
+
+fun implGetPathname() -> String {
+	let len = host_win_get_pathname()
+	bridge.PullString(len)
+}
+
+fun implSetPathname(path: String) {
+	fixed (path) {
+		host_win_set_pathname(path.AsPtr(), path.Len() as I32)
+	}
+}
+
+fun implGetHash() -> String {
+	let len = host_win_get_hash()
+	bridge.PullString(len)
+}
+
+fun implSetHash(hash: String) {
+	fixed (hash) {
+		host_win_set_hash(hash.AsPtr(), hash.Len() as I32)
+	}
+}
+
+fun implOnHashChange(cb: (String) -> Unit) -> dom.EventId {
+	let st = EnsureBrowserWin()
+	let id = st.nextHashId
+	st.nextHashId += 1i32
+	let entry = box BrowserHashListener{ id: id; cb: cb; active: true }
+	st.hashListeners.Set(id, entry)
+	st.activeHash += 1
+	host_win_on_hashchange(id)
+	dom.EventId{ raw: id }
+}
+
+fun implOffHashChange(id: dom.EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserWin()
+	if let .Some(entry) = st.hashListeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeHash -= 1
+		}
+		_ = st.hashListeners.Delete(id.raw)
+	}
+	host_win_off_hashchange(id.raw)
+}
+
+fun implActiveHashListenerCount() -> I64 {
+	EnsureBrowserWin().activeHash
+}
+
+fun implDispatchHashChange(newHash: String) {
+	implSetHash(newHash)
+}
+
+fun implStorageGet(key: String) -> ?String {
+	let len = fixed (key) { host_win_storage_get(key.AsPtr(), key.Len() as I32) }
+	if len < 0i32 { return .None }
+	.Some(bridge.PullString(len))
+}
+
+fun implStorageSet(key: String, value: String) {
+	fixed (key, value) {
+		host_win_storage_set(key.AsPtr(), key.Len() as I32, value.AsPtr(), value.Len() as I32)
+	}
+}
+
+fun implStorageRemove(key: String) {
+	fixed (key) {
+		host_win_storage_remove(key.AsPtr(), key.Len() as I32)
+	}
+}
+
+fun implStorageClear() {
+	host_win_storage_clear()
+}
+
+fun implStorageLen() -> I64 {
+	host_win_storage_len() as I64
+}
+
+fun implConsoleLog(msg: String) {
+	fixed (msg) {
+		host_win_console_log(msg.AsPtr(), msg.Len() as I32)
+	}
+}
+
+fun implReset() {
+	gBrowserWin = .None
+}

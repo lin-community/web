@@ -1,0 +1,1007 @@
+//! Native headless DOM & SSR backend (pure Lin in-memory DOM tree).
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+import std.strings
+
+enum HeadlessKind {
+	Element
+	Text
+	Comment
+	Fragment
+}
+
+struct DomNode {
+	id: I32
+	kind: HeadlessKind
+	tag: String
+	text: String
+	parent: I32
+	children: List[I32]
+	attrOrder: List[String]
+	attrs: Map[String, String]
+	classes: List[String]
+	styleOrder: List[String]
+	styles: Map[String, String]
+	value: String
+	hasValue: Bool
+	checked: Bool
+	disabled: Bool
+}
+
+struct ListenerEntry {
+	id: I32
+	nodeId: I32
+	eventType: String
+	handler: (Event) -> Unit
+	active: Bool
+}
+
+struct DomState {
+	nextNodeId: I32
+	nextEventId: I32
+	bodyId: I32
+	nodes: Map[I32, ^DomNode]
+	listeners: Map[I32, ^ListenerEntry]
+	activeListenerCount: I64
+}
+
+unsafe var gDom: ?^DomState = .None
+
+fun EnsureDom() -> ^DomState {
+	if let .Some(st) = gDom {
+		return st
+	}
+	let st = box DomState{
+		nextNodeId: 2i32
+		nextEventId: 1i32
+		bodyId: 1i32
+		nodes: Map[I32, ^DomNode].New()
+		listeners: Map[I32, ^ListenerEntry].New()
+		activeListenerCount: 0
+	}
+	let body = box DomNode{
+		id: 1i32
+		kind: .Element
+		tag: "body"
+		text: ""
+		parent: 0i32
+		children: List[I32].New()
+		attrOrder: List[String].New()
+		attrs: Map[String, String].New()
+		classes: List[String].New()
+		styleOrder: List[String].New()
+		styles: Map[String, String].New()
+		value: ""
+		hasValue: false
+		checked: false
+		disabled: false
+	}
+	st.nodes.Set(1i32, body)
+	gDom = .Some(st)
+	st
+}
+
+fun GetNode(st: ^DomState, id: NodeId) -> ?^DomNode {
+	if id.raw <= 0i32 { return .None }
+	st.nodes.Get(id.raw)
+}
+
+fun AllocNode(st: ^DomState, kind: HeadlessKind, tag: String, text: String) -> NodeId {
+	let id = st.nextNodeId
+	st.nextNodeId += 1i32
+	let node = box DomNode{
+		id: id
+		kind: kind
+		tag: tag
+		text: text
+		parent: 0i32
+		children: List[I32].New()
+		attrOrder: List[String].New()
+		attrs: Map[String, String].New()
+		classes: List[String].New()
+		styleOrder: List[String].New()
+		styles: Map[String, String].New()
+		value: ""
+		hasValue: false
+		checked: false
+		disabled: false
+	}
+	st.nodes.Set(id, node)
+	NodeId{ raw: id }
+}
+
+fun ListRemoveI32(var list: List[I32], target: I32) -> Bool {
+	let n = list.Len()
+	var idx = -1
+	for i in 0..n {
+		if let .Some(v) = list.Get(i) {
+			if v == target {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx < 0 { return false }
+	var next = List[I32].New()
+	for i in 0..n {
+		if i != idx {
+			if let .Some(v) = list.Get(i) {
+				next.Push(v)
+			}
+		}
+	}
+	list.Clear()
+	for i in 0..next.Len() {
+		if let .Some(v) = next.Get(i) {
+			list.Push(v)
+		}
+	}
+	true
+}
+
+fun ListRemoveString(var list: List[String], target: String) -> Bool {
+	let n = list.Len()
+	var idx = -1
+	for i in 0..n {
+		if let .Some(v) = list.Get(i) {
+			if v == target {
+				idx = i
+				break
+			}
+		}
+	}
+	if idx < 0 { return false }
+	var next = List[String].New()
+	for i in 0..n {
+		if i != idx {
+			if let .Some(v) = list.Get(i) {
+				next.Push(v)
+			}
+		}
+	}
+	list.Clear()
+	for i in 0..next.Len() {
+		if let .Some(v) = next.Get(i) {
+			list.Push(v)
+		}
+	}
+	true
+}
+
+fun ListContainsString(list: List[String], target: String) -> Bool {
+	for i in 0..list.Len() {
+		if let .Some(v) = list.Get(i) {
+			if v == target { return true }
+		}
+	}
+	false
+}
+
+fun ListInsertI32(var list: List[I32], pos: I64, val: I32) {
+	let n = list.Len()
+	var next = List[I32].New()
+	var inserted = false
+	for i in 0..n {
+		if i == pos {
+			next.Push(val)
+			inserted = true
+		}
+		if let .Some(v) = list.Get(i) {
+			next.Push(v)
+		}
+	}
+	if !inserted {
+		next.Push(val)
+	}
+	list.Clear()
+	for i in 0..next.Len() {
+		if let .Some(v) = next.Get(i) {
+			list.Push(v)
+		}
+	}
+}
+
+fun DetachFromParent(st: ^DomState, childNode: ^DomNode) {
+	if childNode.parent > 0i32 {
+		if let .Some(oldParent) = st.nodes.Get(childNode.parent) {
+			_ = ListRemoveI32(var oldParent.children, childNode.id)
+		}
+		childNode.parent = 0i32
+	}
+}
+
+fun InsertSingleBefore(st: ^DomState, parentNode: ^DomNode, childNode: ^DomNode, anchorRaw: I32) {
+	if childNode.id == parentNode.id { return }
+	if anchorRaw == childNode.id { return }
+	DetachFromParent(st, childNode)
+	childNode.parent = parentNode.id
+	if anchorRaw > 0i32 {
+		let n = parentNode.children.Len()
+		for i in 0..n {
+			if let .Some(cid) = parentNode.children.Get(i) {
+				if cid == anchorRaw {
+					ListInsertI32(var parentNode.children, i, childNode.id)
+					return
+				}
+			}
+		}
+	}
+	parentNode.children.Push(childNode.id)
+}
+
+fun implDocumentBody() -> NodeId {
+	let st = EnsureDom()
+	NodeId{ raw: st.bodyId }
+}
+
+fun implCreateElement(tag: String) -> NodeId {
+	let st = EnsureDom()
+	AllocNode(st, .Element, tag.ToLower(), "")
+}
+
+fun implCreateText(text: String) -> NodeId {
+	let st = EnsureDom()
+	AllocNode(st, .Text, "", text)
+}
+
+fun implCreateComment(text: String) -> NodeId {
+	let st = EnsureDom()
+	AllocNode(st, .Comment, "", text)
+}
+
+fun implCreateFragment() -> NodeId {
+	let st = EnsureDom()
+	AllocNode(st, .Fragment, "", "")
+}
+
+fun implAppendChild(parent: NodeId, child: NodeId) {
+	implInsertBefore(parent, child, NodeId.Invalid())
+}
+
+fun implInsertBefore(parent: NodeId, child: NodeId, anchor: NodeId) {
+	let st = EnsureDom()
+	let parentNode = match GetNode(st, parent) {
+		.Some(p) => p
+		.None => return
+	}
+	let childNode = match GetNode(st, child) {
+		.Some(c) => c
+		.None => return
+	}
+	match childNode.kind {
+		.Fragment => {
+			var moved = List[I32].New()
+			for i in 0..childNode.children.Len() {
+				if let .Some(cid) = childNode.children.Get(i) {
+					moved.Push(cid)
+				}
+			}
+			childNode.children.Clear()
+			for i in 0..moved.Len() {
+				if let .Some(cid) = moved.Get(i) {
+					if let .Some(sub) = st.nodes.Get(cid) {
+						sub.parent = 0i32
+						InsertSingleBefore(st, parentNode, sub, anchor.raw)
+					}
+				}
+			}
+		}
+		_ => {
+			InsertSingleBefore(st, parentNode, childNode, anchor.raw)
+		}
+	}
+}
+
+fun implRemoveChild(parent: NodeId, child: NodeId) {
+	let st = EnsureDom()
+	let parentNode = match GetNode(st, parent) {
+		.Some(p) => p
+		.None => return
+	}
+	let childNode = match GetNode(st, child) {
+		.Some(c) => c
+		.None => return
+	}
+	if childNode.parent == parentNode.id {
+		_ = ListRemoveI32(var parentNode.children, childNode.id)
+		childNode.parent = 0i32
+	}
+}
+
+fun implRemoveNode(node: NodeId) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		DetachFromParent(st, n)
+	}
+}
+
+fun implClearChildren(parent: NodeId) {
+	let st = EnsureDom()
+	if let .Some(p) = GetNode(st, parent) {
+		for i in 0..p.children.Len() {
+			if let .Some(cid) = p.children.Get(i) {
+				if let .Some(c) = st.nodes.Get(cid) {
+					c.parent = 0i32
+				}
+			}
+		}
+		p.children.Clear()
+	}
+}
+
+fun implParentNode(node: NodeId) -> ?NodeId {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		if n.parent > 0i32 { return .Some(NodeId{ raw: n.parent }) }
+	}
+	.None
+}
+
+fun implFirstChild(node: NodeId) -> ?NodeId {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		if let .Some(cid) = n.children.Get(0) {
+			return .Some(NodeId{ raw: cid })
+		}
+	}
+	.None
+}
+
+fun implNextSibling(node: NodeId) -> ?NodeId {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return .None
+	}
+	if n.parent <= 0i32 { return .None }
+	let p = match st.nodes.Get(n.parent) {
+		.Some(v) => v
+		.None => return .None
+	}
+	let total = p.children.Len()
+	for i in 0..total {
+		if let .Some(cid) = p.children.Get(i) {
+			if cid == n.id {
+				if i + 1 < total {
+					if let .Some(nextId) = p.children.Get(i + 1) {
+						return .Some(NodeId{ raw: nextId })
+					}
+				}
+				return .None
+			}
+		}
+	}
+	.None
+}
+
+fun implChildren(node: NodeId) -> List[NodeId] {
+	let st = EnsureDom()
+	var out = List[NodeId].New()
+	if let .Some(n) = GetNode(st, node) {
+		for i in 0..n.children.Len() {
+			if let .Some(cid) = n.children.Get(i) {
+				out.Push(NodeId{ raw: cid })
+			}
+		}
+	}
+	out
+}
+
+fun implSetText(node: NodeId, text: String) {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return
+	}
+	match n.kind {
+		.Text | .Comment => {
+			n.text = text
+		}
+		.Element | .Fragment => {
+			implClearChildren(node)
+			if text != "" {
+				let t = implCreateText(text)
+				implAppendChild(node, t)
+			}
+		}
+	}
+}
+
+fun CollectText(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
+	match n.kind {
+		.Text => sb.Append(n.text)
+		.Comment => {}
+		.Element | .Fragment => {
+			for i in 0..n.children.Len() {
+				if let .Some(cid) = n.children.Get(i) {
+					if let .Some(c) = st.nodes.Get(cid) {
+						CollectText(st, c, var sb)
+					}
+				}
+			}
+		}
+	}
+}
+
+fun implGetText(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return ""
+	}
+	match n.kind {
+		.Text | .Comment => n.text
+		.Element | .Fragment => {
+			var sb = StringBuilder.New()
+			CollectText(st, n, var sb)
+			sb.Build()
+		}
+	}
+}
+
+fun JoinClasses(classes: List[String]) -> String {
+	var sb = StringBuilder.New()
+	for i in 0..classes.Len() {
+		if let .Some(c) = classes.Get(i) {
+			if i > 0 {
+				sb.Append(" ")
+			}
+			sb.Append(c)
+		}
+	}
+	sb.Build()
+}
+
+fun implSetAttr(node: NodeId, name: String, value: String) {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return
+	}
+	if name == "class" {
+		n.classes.Clear()
+		let parts = value.Split(" ")
+		for i in 0..parts.Len() {
+			if let .Some(part) = parts.Get(i) {
+				let trimmed = part.Trim()
+				if trimmed != "" && !ListContainsString(n.classes, trimmed) {
+					n.classes.Push(trimmed)
+				}
+			}
+		}
+		return
+	}
+	if name == "value" {
+		n.value = value
+		n.hasValue = true
+	}
+	if name == "checked" {
+		n.checked = value != "false"
+	}
+	if name == "disabled" {
+		n.disabled = value != "false"
+	}
+	if !n.attrs.Has(name) {
+		n.attrOrder.Push(name)
+	}
+	n.attrs.Set(name, value)
+}
+
+fun implGetAttr(node: NodeId, name: String) -> ?String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return .None
+	}
+	if name == "class" {
+		if n.classes.Len() == 0 { return .None }
+		return .Some(JoinClasses(n.classes))
+	}
+	if name == "style" {
+		if n.styleOrder.Len() == 0 { return .None }
+		return .Some(FormatStyle(n))
+	}
+	n.attrs.Get(name)
+}
+
+fun implRemoveAttr(node: NodeId, name: String) {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return
+	}
+	if name == "class" {
+		n.classes.Clear()
+		return
+	}
+	if name == "checked" {
+		n.checked = false
+	}
+	if name == "disabled" {
+		n.disabled = false
+	}
+	if n.attrs.Delete(name) {
+		_ = ListRemoveString(var n.attrOrder, name)
+	}
+}
+
+fun implHasAttr(node: NodeId, name: String) -> Bool {
+	match implGetAttr(node, name) {
+		.Some(_) => true
+		.None => false
+	}
+}
+
+fun implAddClass(node: NodeId, name: String) {
+	let st = EnsureDom()
+	let trimmed = name.Trim()
+	if trimmed == "" { return }
+	if let .Some(n) = GetNode(st, node) {
+		if !ListContainsString(n.classes, trimmed) {
+			n.classes.Push(trimmed)
+		}
+	}
+}
+
+fun implRemoveClass(node: NodeId, name: String) {
+	let st = EnsureDom()
+	let trimmed = name.Trim()
+	if trimmed == "" { return }
+	if let .Some(n) = GetNode(st, node) {
+		_ = ListRemoveString(var n.classes, trimmed)
+	}
+}
+
+fun implHasClass(node: NodeId, name: String) -> Bool {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return ListContainsString(n.classes, name)
+	}
+	false
+}
+
+fun implSetStyle(node: NodeId, prop: String, value: String) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		if value == "" {
+			if n.styles.Delete(prop) {
+				_ = ListRemoveString(var n.styleOrder, prop)
+			}
+			return
+		}
+		if !n.styles.Has(prop) {
+			n.styleOrder.Push(prop)
+		}
+		n.styles.Set(prop, value)
+	}
+}
+
+fun implGetStyle(node: NodeId, prop: String) -> ?String {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.styles.Get(prop)
+	}
+	.None
+}
+
+fun implRemoveStyle(node: NodeId, prop: String) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		if n.styles.Delete(prop) {
+			_ = ListRemoveString(var n.styleOrder, prop)
+		}
+	}
+}
+
+fun implSetValue(node: NodeId, value: String) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		n.value = value
+		n.hasValue = true
+	}
+}
+
+fun implGetValue(node: NodeId) -> String {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.value
+	}
+	""
+}
+
+fun implSetChecked(node: NodeId, checked: Bool) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		n.checked = checked
+	}
+}
+
+fun implGetChecked(node: NodeId) -> Bool {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.checked
+	}
+	false
+}
+
+fun implSetDisabled(node: NodeId, disabled: Bool) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		n.disabled = disabled
+	}
+}
+
+fun implGetDisabled(node: NodeId) -> Bool {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.disabled
+	}
+	false
+}
+
+fun implFocus(_node: NodeId) {
+}
+
+fun implBlur(_node: NodeId) {
+}
+
+fun implListen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
+	let st = EnsureDom()
+	if !node.IsValid() { return EventId.Invalid() }
+	let id = st.nextEventId
+	st.nextEventId += 1i32
+	let entry = box ListenerEntry{
+		id: id
+		nodeId: node.raw
+		eventType: eventType
+		handler: handler
+		active: true
+	}
+	st.listeners.Set(id, entry)
+	st.activeListenerCount += 1
+	EventId{ raw: id }
+}
+
+fun implUnlisten(id: EventId) {
+	let st = EnsureDom()
+	if id.raw <= 0i32 { return }
+	if let .Some(entry) = st.listeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeListenerCount -= 1
+		}
+		_ = st.listeners.Delete(id.raw)
+	}
+}
+
+fun implActiveListenerCount() -> I64 {
+	let st = EnsureDom()
+	st.activeListenerCount
+}
+
+fun implNodeListenerCount(node: NodeId) -> I64 {
+	let st = EnsureDom()
+	var count = 0
+	let vals = st.listeners.Values()
+	for i in 0..vals.Len() {
+		if let .Some(entry) = vals.Get(i) {
+			if entry.active && entry.nodeId == node.raw {
+				count += 1
+			}
+		}
+	}
+	count
+}
+
+fun ShouldBubble(eventType: String) -> Bool {
+	eventType == "click" || eventType == "dblclick" || eventType == "input" || eventType == "change" || eventType == "keydown" || eventType == "keyup" || eventType == "submit" || eventType == "mousedown" || eventType == "mouseup"
+}
+
+fun implDispatchEvent(node: NodeId, event: Event) {
+	let st = EnsureDom()
+	if !node.IsValid() { return }
+	var cur = node.raw
+	let bubbles = ShouldBubble(event.eventType)
+	for cur > 0i32 {
+		// Snapshot matching listener IDs for `cur` so mutation during dispatch is safe.
+		var ids = List[I32].New()
+		let keys = st.listeners.Keys()
+		for i in 0..keys.Len() {
+			if let .Some(k) = keys.Get(i) {
+				if let .Some(entry) = st.listeners.Get(k) {
+					if entry.active && entry.nodeId == cur && entry.eventType == event.eventType {
+						ids.Push(k)
+					}
+				}
+			}
+		}
+		ids.Sort()
+		for i in 0..ids.Len() {
+			if let .Some(k) = ids.Get(i) {
+				if let .Some(entry) = st.listeners.Get(k) {
+					if entry.active {
+						let cb = entry.handler
+						cb(event)
+					}
+				}
+			}
+		}
+		if !bubbles { break }
+		match st.nodes.Get(cur) {
+			.Some(n) => {
+				cur = n.parent
+			}
+			.None => break
+		}
+	}
+}
+
+fun EscapeHtmlText(s: String, var sb: StringBuilder) {
+	let n = s.Len()
+	for i in 0..n {
+		let b = s.ByteAt(i)
+		if b == 38u8 {
+			sb.Append("&amp;")
+		} else if b == 60u8 {
+			sb.Append("&lt;")
+		} else if b == 62u8 {
+			sb.Append("&gt;")
+		} else {
+			sb.AppendByte(b)
+		}
+	}
+}
+
+fun EscapeHtmlAttr(s: String, var sb: StringBuilder) {
+	let n = s.Len()
+	for i in 0..n {
+		let b = s.ByteAt(i)
+		if b == 38u8 {
+			sb.Append("&amp;")
+		} else if b == 34u8 {
+			sb.Append("&quot;")
+		} else if b == 60u8 {
+			sb.Append("&lt;")
+		} else if b == 62u8 {
+			sb.Append("&gt;")
+		} else {
+			sb.AppendByte(b)
+		}
+	}
+}
+
+fun IsVoidTag(tag: String) -> Bool {
+	tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" || tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" || tag == "param" || tag == "source" || tag == "track" || tag == "wbr"
+}
+
+fun FormatStyle(n: ^DomNode) -> String {
+	var sb = StringBuilder.New()
+	for i in 0..n.styleOrder.Len() {
+		if let .Some(prop) = n.styleOrder.Get(i) {
+			if let .Some(val) = n.styles.Get(prop) {
+				if sb.Len() > 0 {
+					sb.Append("; ")
+				}
+				sb.Append(prop)
+				sb.Append(": ")
+				sb.Append(val)
+			}
+		}
+	}
+	sb.Build()
+}
+
+fun SerializeNode(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
+	match n.kind {
+		.Text => EscapeHtmlText(n.text, var sb)
+		.Comment => {
+			sb.Append("<!--")
+			sb.Append(n.text)
+			sb.Append("-->")
+		}
+		.Fragment => {
+			for i in 0..n.children.Len() {
+				if let .Some(cid) = n.children.Get(i) {
+					if let .Some(c) = st.nodes.Get(cid) {
+						SerializeNode(st, c, var sb)
+					}
+				}
+			}
+		}
+		.Element => {
+			sb.Append("<")
+			sb.Append(n.tag)
+			if n.classes.Len() > 0 {
+				sb.Append(" class=\"")
+				EscapeHtmlAttr(JoinClasses(n.classes), var sb)
+				sb.Append("\"")
+			}
+			if n.styleOrder.Len() > 0 {
+				sb.Append(" style=\"")
+				EscapeHtmlAttr(FormatStyle(n), var sb)
+				sb.Append("\"")
+			}
+			for i in 0..n.attrOrder.Len() {
+				if let .Some(k) = n.attrOrder.Get(i) {
+					if k == "checked" || k == "disabled" || k == "value" { continue }
+					if let .Some(v) = n.attrs.Get(k) {
+						sb.Append(" ")
+						sb.Append(k)
+						sb.Append("=\"")
+						EscapeHtmlAttr(v, var sb)
+						sb.Append("\"")
+					}
+				}
+			}
+			if n.hasValue && n.tag != "textarea" {
+				sb.Append(" value=\"")
+				EscapeHtmlAttr(n.value, var sb)
+				sb.Append("\"")
+			}
+			if n.checked {
+				sb.Append(" checked")
+			}
+			if n.disabled {
+				sb.Append(" disabled")
+			}
+			sb.Append(">")
+			if IsVoidTag(n.tag) { return }
+			if n.tag == "textarea" && n.hasValue && n.children.Len() == 0 {
+				EscapeHtmlText(n.value, var sb)
+			} else {
+				for i in 0..n.children.Len() {
+					if let .Some(cid) = n.children.Get(i) {
+						if let .Some(c) = st.nodes.Get(cid) {
+							SerializeNode(st, c, var sb)
+						}
+					}
+				}
+			}
+			sb.Append("</")
+			sb.Append(n.tag)
+			sb.Append(">")
+		}
+	}
+}
+
+fun implToHtml(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return ""
+	}
+	var sb = StringBuilder.New()
+	SerializeNode(st, n, var sb)
+	sb.Build()
+}
+
+fun implInnerHtml(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return ""
+	}
+	var sb = StringBuilder.New()
+	for i in 0..n.children.Len() {
+		if let .Some(cid) = n.children.Get(i) {
+			if let .Some(c) = st.nodes.Get(cid) {
+				SerializeNode(st, c, var sb)
+			}
+		}
+	}
+	sb.Build()
+}
+
+fun implTagName(node: NodeId) -> String {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.tag
+	}
+	""
+}
+
+fun implNodeKind(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return "invalid"
+	}
+	match n.kind {
+		.Element => "element"
+		.Text => "text"
+		.Comment => "comment"
+		.Fragment => "fragment"
+	}
+}
+
+fun MatchesAttrPart(n: ^DomNode, attrExpr: String) -> Bool {
+	let eqIdx = attrExpr.IndexOf("=")
+	if eqIdx < 0 {
+		return n.attrs.Has(attrExpr) || attrExpr == "checked" && n.checked || attrExpr == "disabled" && n.disabled
+	}
+	let name = attrExpr.Slice(0, eqIdx).Trim()
+	var val = attrExpr.Slice(eqIdx + 1, attrExpr.Len()).Trim()
+	if val.Len() >= 2 {
+		let first = val.ByteAt(0)
+		let last = val.ByteAt(val.Len() - 1)
+		if first == 34u8 && last == 34u8 || first == 39u8 && last == 39u8 {
+			val = val.Slice(1, val.Len() - 1)
+		}
+	}
+	if name == "class" { return JoinClasses(n.classes) == val }
+	if name == "value" { return n.value == val }
+	match n.attrs.Get(name) {
+		.Some(actual) => actual == val
+		.None => false
+	}
+}
+
+fun MatchesSimpleSelector(n: ^DomNode, sel: String) -> Bool {
+	match n.kind {
+		.Element => {}
+		_ => return false
+	}
+	let s = sel.Trim()
+	if s == "" { return false }
+	if s == "*" { return true }
+	if s.StartsWith("#") {
+		let idVal = s.Slice(1, s.Len())
+		return match n.attrs.Get("id") {
+			.Some(v) => v == idVal
+			.None => false
+		}
+	}
+	if s.StartsWith(".") {
+		return ListContainsString(n.classes, s.Slice(1, s.Len()))
+	}
+	let bracketIdx = s.IndexOf("[")
+	if bracketIdx >= 0 && s.EndsWith("]") {
+		let prefix = s.Slice(0, bracketIdx)
+		let attrExpr = s.Slice(bracketIdx + 1, s.Len() - 1)
+		if prefix != "" && !MatchesSimpleSelector(n, prefix) { return false }
+		return MatchesAttrPart(n, attrExpr)
+	}
+	let dotIdx = s.IndexOf(".")
+	if dotIdx > 0 {
+		let tagPart = s.Slice(0, dotIdx).ToLower()
+		let classPart = s.Slice(dotIdx + 1, s.Len())
+		return n.tag == tagPart && ListContainsString(n.classes, classPart)
+	}
+	n.tag == s.ToLower()
+}
+
+fun CollectQuery(st: ^DomState, n: ^DomNode, sel: String, var out: List[NodeId]) {
+	for i in 0..n.children.Len() {
+		if let .Some(cid) = n.children.Get(i) {
+			if let .Some(c) = st.nodes.Get(cid) {
+				if MatchesSimpleSelector(c, sel) {
+					out.Push(NodeId{ raw: cid })
+				}
+				CollectQuery(st, c, sel, var out)
+			}
+		}
+	}
+}
+
+fun implQuerySelector(selector: String) -> ?NodeId {
+	let st = EnsureDom()
+	let s = selector.Trim()
+	if s == "body" { return .Some(NodeId{ raw: st.bodyId }) }
+	let matches = implQuerySelectorAll(NodeId{ raw: st.bodyId }, s)
+	matches.Get(0)
+}
+
+fun implQuerySelectorAll(root: NodeId, selector: String) -> List[NodeId] {
+	let st = EnsureDom()
+	var out = List[NodeId].New()
+	if let .Some(n) = GetNode(st, root) {
+		CollectQuery(st, n, selector, var out)
+	}
+	out
+}
+
+fun implReset() {
+	gDom = .None
+	_ = EnsureDom()
+}

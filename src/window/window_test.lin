@@ -1,0 +1,111 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+struct WinLog {
+	fired: I64
+	cancelled: I64
+	lastTs: F64
+	lastHash: String
+	hashCount: I64
+}
+
+@Test
+fun TestTimersAndRaf(t: ^testing.Test) {
+	Reset()
+	let log = box WinLog{
+		fired: 0
+		cancelled: 0
+		lastTs: 0.0
+		lastHash: ""
+		hashCount: 0
+	}
+	let t1 = SetTimeout(10i32, () => {
+		log.fired += 1
+		return
+	})
+	let t2 = SetTimeout(20i32, () => {
+		log.cancelled += 1
+		return
+	})
+	t.Assert(t1.IsValid())
+	t.Equal(ActiveTimerCount(), 2)
+
+	ClearTimeout(t2)
+	t.Equal(ActiveTimerCount(), 1)
+
+	FlushTimers()
+	t.Equal(log.fired, 1)
+	t.Equal(log.cancelled, 0)
+	t.Equal(ActiveTimerCount(), 0)
+
+	let r1 = RequestAnimationFrame((ts: F64) => {
+
+		log.lastTs = ts
+		return
+	})
+
+	let r2 = RequestAnimationFrame((_ts: F64) => {
+
+		log.cancelled += 1
+		return
+	})
+
+	t.Assert(r1.IsValid())
+	t.Equal(ActiveRafCount(), 2)
+	CancelAnimationFrame(r2)
+	t.Equal(ActiveRafCount(), 1)
+
+	FlushAnimationFrames(16.5)
+	t.Equal(log.lastTs, 16.5)
+	t.Equal(log.cancelled, 0)
+	t.Equal(ActiveRafCount(), 0)
+}
+
+@Test
+fun TestLocationHashAndStorage(t: ^testing.Test) {
+	Reset()
+	t.Equal(GetPathname(), "/")
+	SetPathname("/todos")
+	t.Equal(GetPathname(), "/todos")
+
+	let log = box WinLog{
+		fired: 0
+		cancelled: 0
+		lastTs: 0.0
+		lastHash: ""
+		hashCount: 0
+	}
+	let lid = OnHashChange((h) => {
+		log.lastHash = h
+		log.hashCount += 1
+	})
+	t.Equal(ActiveHashListenerCount(), 1)
+
+	SetHash("/active")
+	t.Equal(GetHash(), "#/active")
+	t.Equal(log.lastHash, "#/active")
+	t.Equal(log.hashCount, 1)
+	t.Equal(GetLocationHref(), "http://localhost/todos#/active")
+
+	DispatchHashChange("#/completed")
+	t.Equal(GetHash(), "#/completed")
+	t.Equal(log.lastHash, "#/completed")
+	t.Equal(log.hashCount, 2)
+
+	OffHashChange(lid)
+	t.Equal(ActiveHashListenerCount(), 0)
+	DispatchHashChange("#/all")
+	t.Equal(log.hashCount, 2)
+
+	StorageSet("theme", "dark")
+	t.Equal(StorageGet("theme") ?? "", "dark")
+	t.Equal(StorageLen(), 1)
+	StorageRemove("theme")
+	t.Assert(StorageGet("theme") == .None)
+	t.Equal(StorageLen(), 0)
+	StorageSet("a", "1")
+	StorageSet("b", "2")
+	StorageClear()
+	t.Equal(StorageLen(), 0)
+}

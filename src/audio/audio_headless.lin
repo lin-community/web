@@ -1,0 +1,181 @@
+//! Native headless mock backend for `web.audio`.
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+struct MockAudioCtx {
+	id: I32
+	destId: I32
+	currentTime: F64
+	running: Bool
+}
+
+struct MockAudioNode {
+	id: I32
+	kind: String
+	waveType: String
+	freq: F64
+	gain: F64
+	started: Bool
+	connectedTo: I32
+}
+
+struct AudioState {
+	nextCtxId: I32
+	nextNodeId: I32
+	ctxs: Map[I32, ^MockAudioCtx]
+	nodes: Map[I32, ^MockAudioNode]
+	activeCtxCount: I64
+}
+
+unsafe var gAudio: ?^AudioState = .None
+
+fun EnsureAudio() -> ^AudioState {
+	if let .Some(st) = gAudio {
+		return st
+	}
+	let st = box AudioState{
+		nextCtxId: 1i32
+		nextNodeId: 1i32
+		ctxs: Map[I32, ^MockAudioCtx].New()
+		nodes: Map[I32, ^MockAudioNode].New()
+		activeCtxCount: 0
+	}
+	gAudio = .Some(st)
+	st
+}
+
+fun implCreateContext() -> AudioCtxId {
+	let st = EnsureAudio()
+	let cid = st.nextCtxId
+	st.nextCtxId += 1i32
+	let destId = st.nextNodeId
+	st.nextNodeId += 1i32
+	let dest = box MockAudioNode{
+		id: destId
+		kind: "destination"
+		waveType: ""
+		freq: 0.0
+		gain: 1.0
+		started: false
+		connectedTo: 0i32
+	}
+	st.nodes.Set(destId, dest)
+	let ctx = box MockAudioCtx{
+		id: cid
+		destId: destId
+		currentTime: 0.0
+		running: true
+	}
+	st.ctxs.Set(cid, ctx)
+	st.activeCtxCount += 1
+	AudioCtxId{ raw: cid }
+}
+
+fun implCloseContext(ctx: AudioCtxId) {
+	let st = EnsureAudio()
+	if st.ctxs.Delete(ctx.raw) {
+		st.activeCtxCount -= 1
+	}
+}
+
+fun implResume(ctx: AudioCtxId) {
+	let st = EnsureAudio()
+	if let .Some(c) = st.ctxs.Get(ctx.raw) {
+		c.running = true
+	}
+}
+
+fun implCurrentTime(ctx: AudioCtxId) -> F64 {
+	let st = EnsureAudio()
+	if let .Some(c) = st.ctxs.Get(ctx.raw) {
+		return c.currentTime
+	}
+	0.0
+}
+
+fun implDestination(ctx: AudioCtxId) -> AudioNodeId {
+	let st = EnsureAudio()
+	if let .Some(c) = st.ctxs.Get(ctx.raw) {
+		return AudioNodeId{ raw: c.destId }
+	}
+	AudioNodeId.Invalid()
+}
+
+fun implCreateOscillator(ctx: AudioCtxId, waveType: String, freq: F64) -> AudioNodeId {
+	let st = EnsureAudio()
+	if !st.ctxs.Has(ctx.raw) { return AudioNodeId.Invalid() }
+	let nid = st.nextNodeId
+	st.nextNodeId += 1i32
+	let node = box MockAudioNode{
+		id: nid
+		kind: "oscillator"
+		waveType: waveType
+		freq: freq
+		gain: 1.0
+		started: false
+		connectedTo: 0i32
+	}
+	st.nodes.Set(nid, node)
+	AudioNodeId{ raw: nid }
+}
+
+fun implCreateGain(ctx: AudioCtxId, gain: F64) -> AudioNodeId {
+	let st = EnsureAudio()
+	if !st.ctxs.Has(ctx.raw) { return AudioNodeId.Invalid() }
+	let nid = st.nextNodeId
+	st.nextNodeId += 1i32
+	let node = box MockAudioNode{
+		id: nid
+		kind: "gain"
+		waveType: ""
+		freq: 0.0
+		gain: gain
+		started: false
+		connectedTo: 0i32
+	}
+	st.nodes.Set(nid, node)
+	AudioNodeId{ raw: nid }
+}
+
+fun implSetGain(node: AudioNodeId, gain: F64) {
+	let st = EnsureAudio()
+	if let .Some(n) = st.nodes.Get(node.raw) {
+		n.gain = gain
+	}
+}
+
+fun implSetFrequency(node: AudioNodeId, freq: F64) {
+	let st = EnsureAudio()
+	if let .Some(n) = st.nodes.Get(node.raw) {
+		n.freq = freq
+	}
+}
+
+fun implConnect(src: AudioNodeId, dst: AudioNodeId) {
+	let st = EnsureAudio()
+	if let .Some(n) = st.nodes.Get(src.raw) {
+		n.connectedTo = dst.raw
+	}
+}
+
+fun implStartOscillator(node: AudioNodeId, _whenSec: F64) {
+	let st = EnsureAudio()
+	if let .Some(n) = st.nodes.Get(node.raw) {
+		n.started = true
+	}
+}
+
+fun implStopOscillator(node: AudioNodeId, _whenSec: F64) {
+	let st = EnsureAudio()
+	if let .Some(n) = st.nodes.Get(node.raw) {
+		n.started = false
+	}
+}
+
+fun implActiveContextCount() -> I64 {
+	EnsureAudio().activeCtxCount
+}
+
+fun implReset() {
+	gAudio = .None
+}

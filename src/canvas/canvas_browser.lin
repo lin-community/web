@@ -1,0 +1,185 @@
+//! Browser Canvas 2D backend (`js-none` & `wasm32-none`).
+@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:Unsafe
+
+import web.dom
+
+@Extern("__lin_web_canvas_get_2d")
+fun host_canvas_get_2d(nodeId: I32) -> I32
+
+@Extern("__lin_web_canvas_release")
+fun host_canvas_release(ctxId: I32)
+
+@Extern("__lin_web_canvas_save")
+fun host_canvas_save(ctxId: I32)
+
+@Extern("__lin_web_canvas_restore")
+fun host_canvas_restore(ctxId: I32)
+
+@Extern("__lin_web_canvas_fill_style")
+fun host_canvas_fill_style(ctxId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_canvas_stroke_style")
+fun host_canvas_stroke_style(ctxId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_canvas_line_width")
+fun host_canvas_line_width(ctxId: I32, width: F64)
+
+@Extern("__lin_web_canvas_font")
+fun host_canvas_font(ctxId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_canvas_global_alpha")
+fun host_canvas_global_alpha(ctxId: I32, alpha: F64)
+
+@Extern("__lin_web_canvas_clear_rect")
+fun host_canvas_clear_rect(ctxId: I32, x: F64, y: F64, w: F64, h: F64)
+
+@Extern("__lin_web_canvas_fill_rect")
+fun host_canvas_fill_rect(ctxId: I32, x: F64, y: F64, w: F64, h: F64)
+
+@Extern("__lin_web_canvas_stroke_rect")
+fun host_canvas_stroke_rect(ctxId: I32, x: F64, y: F64, w: F64, h: F64)
+
+@Extern("__lin_web_canvas_begin_path")
+fun host_canvas_begin_path(ctxId: I32)
+
+@Extern("__lin_web_canvas_close_path")
+fun host_canvas_close_path(ctxId: I32)
+
+@Extern("__lin_web_canvas_move_to")
+fun host_canvas_move_to(ctxId: I32, x: F64, y: F64)
+
+@Extern("__lin_web_canvas_line_to")
+fun host_canvas_line_to(ctxId: I32, x: F64, y: F64)
+
+@Extern("__lin_web_canvas_arc")
+fun host_canvas_arc(ctxId: I32, x: F64, y: F64, r: F64, s: F64, e: F64)
+
+@Extern("__lin_web_canvas_fill")
+fun host_canvas_fill(ctxId: I32)
+
+@Extern("__lin_web_canvas_stroke")
+fun host_canvas_stroke(ctxId: I32)
+
+@Extern("__lin_web_canvas_fill_text")
+fun host_canvas_fill_text(ctxId: I32, ptr: *U8, len: I32, x: F64, y: F64)
+
+@Extern("__lin_web_canvas_translate")
+fun host_canvas_translate(ctxId: I32, x: F64, y: F64)
+
+@Extern("__lin_web_canvas_scale")
+fun host_canvas_scale(ctxId: I32, x: F64, y: F64)
+
+@Extern("__lin_web_canvas_rotate")
+fun host_canvas_rotate(ctxId: I32, angle: F64)
+
+fun implGetContext2D(canvasNode: dom.NodeId) -> CanvasCtxId {
+	CanvasCtxId{ raw: host_canvas_get_2d(canvasNode.raw) }
+}
+
+fun implReleaseContext(ctx: CanvasCtxId) {
+	host_canvas_release(ctx.raw)
+}
+
+fun implSave(ctx: CanvasCtxId) {
+	host_canvas_save(ctx.raw)
+}
+
+fun implRestore(ctx: CanvasCtxId) {
+	host_canvas_restore(ctx.raw)
+}
+
+fun implSetFillStyle(ctx: CanvasCtxId, color: String) {
+	fixed (color) {
+		host_canvas_fill_style(ctx.raw, color.AsPtr(), color.Len() as I32)
+	}
+}
+
+fun implSetStrokeStyle(ctx: CanvasCtxId, color: String) {
+	fixed (color) {
+		host_canvas_stroke_style(ctx.raw, color.AsPtr(), color.Len() as I32)
+	}
+}
+
+fun implSetLineWidth(ctx: CanvasCtxId, width: F64) {
+	host_canvas_line_width(ctx.raw, width)
+}
+
+fun implSetFont(ctx: CanvasCtxId, font: String) {
+	fixed (font) {
+		host_canvas_font(ctx.raw, font.AsPtr(), font.Len() as I32)
+	}
+}
+
+fun implSetGlobalAlpha(ctx: CanvasCtxId, alpha: F64) {
+	host_canvas_global_alpha(ctx.raw, alpha)
+}
+
+fun implClearRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	host_canvas_clear_rect(ctx.raw, x, y, w, h)
+}
+
+fun implFillRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	host_canvas_fill_rect(ctx.raw, x, y, w, h)
+}
+
+fun implStrokeRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	host_canvas_stroke_rect(ctx.raw, x, y, w, h)
+}
+
+fun implBeginPath(ctx: CanvasCtxId) {
+	host_canvas_begin_path(ctx.raw)
+}
+
+fun implClosePath(ctx: CanvasCtxId) {
+	host_canvas_close_path(ctx.raw)
+}
+
+fun implMoveTo(ctx: CanvasCtxId, x: F64, y: F64) {
+	host_canvas_move_to(ctx.raw, x, y)
+}
+
+fun implLineTo(ctx: CanvasCtxId, x: F64, y: F64) {
+	host_canvas_line_to(ctx.raw, x, y)
+}
+
+fun implArc(ctx: CanvasCtxId, x: F64, y: F64, r: F64, startAngle: F64, endAngle: F64) {
+	host_canvas_arc(ctx.raw, x, y, r, startAngle, endAngle)
+}
+
+fun implFill(ctx: CanvasCtxId) {
+	host_canvas_fill(ctx.raw)
+}
+
+fun implStroke(ctx: CanvasCtxId) {
+	host_canvas_stroke(ctx.raw)
+}
+
+fun implFillText(ctx: CanvasCtxId, text: String, x: F64, y: F64) {
+	fixed (text) {
+		host_canvas_fill_text(ctx.raw, text.AsPtr(), text.Len() as I32, x, y)
+	}
+}
+
+fun implTranslate(ctx: CanvasCtxId, x: F64, y: F64) {
+	host_canvas_translate(ctx.raw, x, y)
+}
+
+fun implScale(ctx: CanvasCtxId, x: F64, y: F64) {
+	host_canvas_scale(ctx.raw, x, y)
+}
+
+fun implRotate(ctx: CanvasCtxId, angle: F64) {
+	host_canvas_rotate(ctx.raw, angle)
+}
+
+fun implCommandCount(_ctx: CanvasCtxId) -> I64 {
+	0
+}
+
+fun implCommands(_ctx: CanvasCtxId) -> List[String] {
+	List[String].New()
+}
+
+fun implReset() {
+}

@@ -1,0 +1,32 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+import web.dom
+
+@Test
+fun TestCanvas2DCommands(t: ^testing.Test) {
+	dom.Reset()
+	Reset()
+	let el = dom.CreateElement("canvas")
+	let ctx = GetContext2D(el)
+	t.Assert(ctx.IsValid())
+
+	Save(ctx)
+	SetFillStyle(ctx, "#ff0000")
+	FillRect(ctx, 10.0, 20.0, 100.0, 50.0)
+	BeginPath(ctx)
+	MoveTo(ctx, 0.0, 0.0)
+	LineTo(ctx, 50.0, 50.0)
+	Stroke(ctx)
+	FillText(ctx, "Lin", 5.0, 15.0)
+	Restore(ctx)
+
+	t.Equal(CommandCount(ctx), 9)
+	let cmds = Commands(ctx)
+	t.Equal(cmds.Get(0) ?? "", "save")
+	t.Equal(cmds.Get(1) ?? "", "fillStyle=#ff0000")
+	t.Equal(cmds.Get(8) ?? "", "restore")
+
+	ReleaseContext(ctx)
+	t.Equal(CommandCount(ctx), 0)
+}

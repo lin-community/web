@@ -1,0 +1,397 @@
+//! DOM manipulation, controlled form properties, event listeners, and headless SSR/testing APIs.
+
+/// Opaque handle to a DOM node (Element, Text, Comment, or DocumentFragment).
+/// `raw == 0` represents an invalid/null handle.
+pub struct NodeId {
+	pub raw: I32
+}
+
+def NodeId {
+	pub fun Invalid() -> NodeId {
+		NodeId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def NodeId: Eq {
+	pub fun Eq(self, other: NodeId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def NodeId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Opaque handle to a registered DOM event listener.
+pub struct EventId {
+	pub raw: I32
+}
+
+def EventId {
+	pub fun Invalid() -> EventId {
+		EventId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def EventId: Eq {
+	pub fun Eq(self, other: EventId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def EventId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Normalized DOM event payload delivered to event listeners.
+pub struct Event {
+	pub eventType: String
+	pub target: NodeId
+	pub value: String
+	pub checked: Bool
+	pub key: String
+}
+
+/// Returns the `<body>` root node handle.
+pub fun DocumentBody() -> NodeId {
+	implDocumentBody()
+}
+
+/// Queries the first node matching `selector` (supports `#id`, `.class`, `tag`, `tag.class`, `[attr]`, `[attr="val"]`).
+pub fun QuerySelector(selector: String) -> ?NodeId {
+	implQuerySelector(selector)
+}
+
+/// Queries all descendant nodes under `root` matching `selector`.
+pub fun QuerySelectorAll(root: NodeId, selector: String) -> List[NodeId] {
+	implQuerySelectorAll(root, selector)
+}
+
+/// Creates a new element node with the given tag name.
+pub fun CreateElement(tag: String) -> NodeId {
+	implCreateElement(tag)
+}
+
+/// Creates a new text node with the given text content.
+pub fun CreateText(text: String) -> NodeId {
+	implCreateText(text)
+}
+
+/// Creates a new comment node (commonly used as anchor for conditional/list rendering).
+pub fun CreateComment(text: String) -> NodeId {
+	implCreateComment(text)
+}
+
+/// Creates a new DocumentFragment node.
+pub fun CreateFragment() -> NodeId {
+	implCreateFragment()
+}
+
+/// Appends `child` to `parent`. If `child` is a fragment, moves all its children into `parent`.
+/// If `child` already has a parent, moves it from its previous parent without destroying its identity.
+pub fun AppendChild(parent: NodeId, child: NodeId) {
+	implAppendChild(parent, child)
+}
+
+/// Inserts `child` into `parent` immediately before `anchor`.
+/// If `anchor` is invalid, appends `child` at the end of `parent`.
+pub fun InsertBefore(parent: NodeId, child: NodeId, anchor: NodeId) {
+	implInsertBefore(parent, child, anchor)
+}
+
+/// Removes `child` from `parent`.
+pub fun RemoveChild(parent: NodeId, child: NodeId) {
+	implRemoveChild(parent, child)
+}
+
+/// Removes `node` from its current parent, if attached.
+pub fun RemoveNode(node: NodeId) {
+	implRemoveNode(node)
+}
+
+/// Removes all children from `parent`.
+pub fun ClearChildren(parent: NodeId) {
+	implClearChildren(parent)
+}
+
+/// Returns the parent of `node`, or `.None` if detached or root.
+pub fun ParentNode(node: NodeId) -> ?NodeId {
+	implParentNode(node)
+}
+
+/// Returns the first child of `node`, or `.None` if it has no children.
+pub fun FirstChild(node: NodeId) -> ?NodeId {
+	implFirstChild(node)
+}
+
+/// Returns the next sibling of `node`, or `.None` if it is the last child or detached.
+pub fun NextSibling(node: NodeId) -> ?NodeId {
+	implNextSibling(node)
+}
+
+/// Returns a snapshot list of direct child handles of `node`.
+pub fun Children(node: NodeId) -> List[NodeId] {
+	implChildren(node)
+}
+
+/// Sets text content (`textContent` on elements, `nodeValue` on text/comment nodes).
+pub fun SetText(node: NodeId, text: String) {
+	implSetText(node, text)
+}
+
+/// Returns text content (`textContent` on elements, `nodeValue` on text/comment nodes).
+pub fun GetText(node: NodeId) -> String {
+	implGetText(node)
+}
+
+/// Sets an HTML attribute on `node`.
+pub fun SetAttr(node: NodeId, name: String, value: String) {
+	implSetAttr(node, name, value)
+}
+
+/// Gets an HTML attribute from `node`.
+pub fun GetAttr(node: NodeId, name: String) -> ?String {
+	implGetAttr(node, name)
+}
+
+/// Removes an HTML attribute from `node`.
+pub fun RemoveAttr(node: NodeId, name: String) {
+	implRemoveAttr(node, name)
+}
+
+/// Returns true if `node` has attribute `name`.
+pub fun HasAttr(node: NodeId, name: String) -> Bool {
+	implHasAttr(node, name)
+}
+
+/// Adds a CSS class name to `node`.
+pub fun AddClass(node: NodeId, name: String) {
+	implAddClass(node, name)
+}
+
+/// Removes a CSS class name from `node`.
+pub fun RemoveClass(node: NodeId, name: String) {
+	implRemoveClass(node, name)
+}
+
+/// Adds or removes a CSS class based on `force`.
+pub fun ToggleClass(node: NodeId, name: String, force: Bool) {
+	if force {
+		implAddClass(node, name)
+	} else {
+		implRemoveClass(node, name)
+	}
+}
+
+/// Returns true if `node` has CSS class `name`.
+pub fun HasClass(node: NodeId, name: String) -> Bool {
+	implHasClass(node, name)
+}
+
+/// Sets an inline CSS style property on `node`.
+pub fun SetStyle(node: NodeId, prop: String, value: String) {
+	implSetStyle(node, prop, value)
+}
+
+/// Gets an inline CSS style property from `node`.
+pub fun GetStyle(node: NodeId, prop: String) -> ?String {
+	implGetStyle(node, prop)
+}
+
+/// Removes an inline CSS style property from `node`.
+pub fun RemoveStyle(node: NodeId, prop: String) {
+	implRemoveStyle(node, prop)
+}
+
+/// Sets the controlled form `.value` property on `node`.
+pub fun SetValue(node: NodeId, value: String) {
+	implSetValue(node, value)
+}
+
+/// Gets the controlled form `.value` property from `node`.
+pub fun GetValue(node: NodeId) -> String {
+	implGetValue(node)
+}
+
+/// Sets the controlled checkbox/radio `.checked` property on `node`.
+pub fun SetChecked(node: NodeId, checked: Bool) {
+	implSetChecked(node, checked)
+}
+
+/// Gets the controlled checkbox/radio `.checked` property from `node`.
+pub fun GetChecked(node: NodeId) -> Bool {
+	implGetChecked(node)
+}
+
+/// Sets the `.disabled` property on `node`.
+pub fun SetDisabled(node: NodeId, disabled: Bool) {
+	implSetDisabled(node, disabled)
+}
+
+/// Gets the `.disabled` property from `node`.
+pub fun GetDisabled(node: NodeId) -> Bool {
+	implGetDisabled(node)
+}
+
+/// Focuses `node`.
+pub fun Focus(node: NodeId) {
+	implFocus(node)
+}
+
+/// Blurs `node`.
+pub fun Blur(node: NodeId) {
+	implBlur(node)
+}
+
+/// Registers an event listener for `eventType` on `node`, returning an `EventId` for `Unlisten`.
+pub fun Listen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
+	implListen(node, eventType, handler)
+}
+
+/// Unregisters a previously registered event listener and releases its closure reference.
+pub fun Unlisten(id: EventId) {
+	implUnlisten(id)
+}
+
+/// Returns the total number of currently active DOM event listeners (for leak verification).
+pub fun ActiveListenerCount() -> I64 {
+	implActiveListenerCount()
+}
+
+/// Returns the number of currently active DOM event listeners attached to `node`.
+pub fun NodeListenerCount(node: NodeId) -> I64 {
+	implNodeListenerCount(node)
+}
+
+/// Serializes `node` and its subtree to an HTML string (SSR / headless inspection).
+pub fun ToHtml(node: NodeId) -> String {
+	implToHtml(node)
+}
+
+/// Serializes the children of `node` to an HTML string.
+pub fun InnerHtml(node: NodeId) -> String {
+	implInnerHtml(node)
+}
+
+/// Returns the lowercase tag name of an element node, or `""` for non-elements.
+pub fun TagName(node: NodeId) -> String {
+	implTagName(node)
+}
+
+/// Returns the node kind: `"element"`, `"text"`, `"comment"`, `"fragment"`, or `"invalid"`.
+pub fun NodeKind(node: NodeId) -> String {
+	implNodeKind(node)
+}
+
+/// Programmatically dispatches `event` on `node` (with bubbling for standard UI events).
+pub fun DispatchEvent(node: NodeId, event: Event) {
+	implDispatchEvent(node, event)
+}
+
+/// Programmatically dispatches a `"click"` event on `node`.
+pub fun DispatchClick(node: NodeId) {
+	implDispatchEvent(node, Event{
+		eventType: "click"
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: ""
+	})
+}
+
+/// Programmatically dispatches a `"dblclick"` event on `node`.
+pub fun DispatchDblClick(node: NodeId) {
+	implDispatchEvent(node, Event{
+		eventType: "dblclick"
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: ""
+	})
+}
+
+/// Updates `node`'s value and programmatically dispatches an `"input"` event.
+pub fun DispatchInput(node: NodeId, value: String) {
+	implSetValue(node, value)
+	implDispatchEvent(node, Event{
+		eventType: "input"
+		target: node
+		value: value
+		checked: implGetChecked(node)
+		key: ""
+	})
+}
+
+/// Updates `node`'s value and programmatically dispatches a `"change"` event.
+pub fun DispatchChange(node: NodeId, value: String) {
+	implSetValue(node, value)
+	implDispatchEvent(node, Event{
+		eventType: "change"
+		target: node
+		value: value
+		checked: implGetChecked(node)
+		key: ""
+	})
+}
+
+/// Updates `node`'s checked state and programmatically dispatches a `"change"` event.
+pub fun DispatchCheck(node: NodeId, checked: Bool) {
+	implSetChecked(node, checked)
+	implDispatchEvent(node, Event{
+		eventType: "change"
+		target: node
+		value: implGetValue(node)
+		checked: checked
+		key: ""
+	})
+}
+
+/// Programmatically dispatches a `"keydown"` event with `key` on `node`.
+pub fun DispatchKeyDown(node: NodeId, key: String) {
+	implDispatchEvent(node, Event{
+		eventType: "keydown"
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: key
+	})
+}
+
+/// Programmatically dispatches a `"keyup"` event with `key` on `node`.
+pub fun DispatchKeyUp(node: NodeId, key: String) {
+	implDispatchEvent(node, Event{
+		eventType: "keyup"
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: key
+	})
+}
+
+/// Programmatically dispatches a `"submit"` event on `node`.
+pub fun DispatchSubmit(node: NodeId) {
+	implDispatchEvent(node, Event{
+		eventType: "submit"
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: ""
+	})
+}
+
+/// Resets the DOM state (in headless mode, clears all nodes and listeners and recreates `<body>`).
+pub fun Reset() {
+	implReset()
+}

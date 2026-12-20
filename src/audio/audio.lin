@@ -1,0 +1,111 @@
+//! Basic Web Audio API bindings and headless mock.
+
+/// Opaque handle to a Web Audio `AudioContext`.
+pub struct AudioCtxId {
+	pub raw: I32
+}
+
+def AudioCtxId {
+	pub fun Invalid() -> AudioCtxId {
+		AudioCtxId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def AudioCtxId: Eq {
+	pub fun Eq(self, other: AudioCtxId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def AudioCtxId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Opaque handle to a Web Audio `AudioNode` (destination, oscillator, gain, etc.).
+pub struct AudioNodeId {
+	pub raw: I32
+}
+
+def AudioNodeId {
+	pub fun Invalid() -> AudioNodeId {
+		AudioNodeId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def AudioNodeId: Eq {
+	pub fun Eq(self, other: AudioNodeId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def AudioNodeId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+pub fun CreateContext() -> AudioCtxId {
+	implCreateContext()
+}
+
+pub fun CloseContext(ctx: AudioCtxId) {
+	implCloseContext(ctx)
+}
+
+pub fun Resume(ctx: AudioCtxId) {
+	implResume(ctx)
+}
+
+pub fun CurrentTime(ctx: AudioCtxId) -> F64 {
+	implCurrentTime(ctx)
+}
+
+pub fun Destination(ctx: AudioCtxId) -> AudioNodeId {
+	implDestination(ctx)
+}
+
+pub fun CreateOscillator(ctx: AudioCtxId, waveType: String, freq: F64) -> AudioNodeId {
+	implCreateOscillator(ctx, waveType, freq)
+}
+
+pub fun CreateGain(ctx: AudioCtxId, gain: F64) -> AudioNodeId {
+	implCreateGain(ctx, gain)
+}
+
+pub fun SetGain(node: AudioNodeId, gain: F64) {
+	implSetGain(node, gain)
+}
+
+pub fun SetFrequency(node: AudioNodeId, freq: F64) {
+	implSetFrequency(node, freq)
+}
+
+pub fun Connect(src: AudioNodeId, dst: AudioNodeId) {
+	implConnect(src, dst)
+}
+
+pub fun StartOscillator(node: AudioNodeId, whenSec: F64) {
+	implStartOscillator(node, whenSec)
+}
+
+pub fun StopOscillator(node: AudioNodeId, whenSec: F64) {
+	implStopOscillator(node, whenSec)
+}
+
+pub fun ActiveContextCount() -> I64 {
+	implActiveContextCount()
+}
+
+pub fun Reset() {
+	implReset()
+}

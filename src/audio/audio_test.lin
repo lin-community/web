@@ -1,0 +1,30 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestWebAudioMock(t: ^testing.Test) {
+	Reset()
+	let ctx = CreateContext()
+	t.Assert(ctx.IsValid())
+	t.Equal(ActiveContextCount(), 1)
+
+	Resume(ctx)
+	let dest = Destination(ctx)
+	t.Assert(dest.IsValid())
+
+	let osc = CreateOscillator(ctx, "sine", 440.0)
+	let gain = CreateGain(ctx, 0.5)
+	t.Assert(osc.IsValid())
+	t.Assert(gain.IsValid())
+
+	SetFrequency(osc, 880.0)
+	SetGain(gain, 0.25)
+	Connect(osc, gain)
+	Connect(gain, dest)
+	StartOscillator(osc, CurrentTime(ctx))
+	StopOscillator(osc, 1.0)
+
+	CloseContext(ctx)
+	t.Equal(ActiveContextCount(), 0)
+}

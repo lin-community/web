@@ -1,0 +1,99 @@
+//! Browser Web Audio backend (`js-none` & `wasm32-none`).
+@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:Unsafe
+
+@Extern("__lin_web_audio_create_ctx")
+fun host_audio_create_ctx() -> I32
+
+@Extern("__lin_web_audio_close_ctx")
+fun host_audio_close_ctx(ctxId: I32)
+
+@Extern("__lin_web_audio_resume")
+fun host_audio_resume(ctxId: I32)
+
+@Extern("__lin_web_audio_current_time")
+fun host_audio_current_time(ctxId: I32) -> F64
+
+@Extern("__lin_web_audio_destination")
+fun host_audio_destination(ctxId: I32) -> I32
+
+@Extern("__lin_web_audio_create_osc")
+fun host_audio_create_osc(ctxId: I32, ptr: *U8, len: I32, freq: F64) -> I32
+
+@Extern("__lin_web_audio_create_gain")
+fun host_audio_create_gain(ctxId: I32, gain: F64) -> I32
+
+@Extern("__lin_web_audio_set_gain")
+fun host_audio_set_gain(nodeId: I32, gain: F64)
+
+@Extern("__lin_web_audio_set_freq")
+fun host_audio_set_freq(nodeId: I32, freq: F64)
+
+@Extern("__lin_web_audio_connect")
+fun host_audio_connect(srcId: I32, dstId: I32)
+
+@Extern("__lin_web_audio_start_osc")
+fun host_audio_start_osc(nodeId: I32, whenSec: F64)
+
+@Extern("__lin_web_audio_stop_osc")
+fun host_audio_stop_osc(nodeId: I32, whenSec: F64)
+
+@Extern("__lin_web_audio_active_ctxs")
+fun host_audio_active_ctxs() -> I32
+
+fun implCreateContext() -> AudioCtxId {
+	AudioCtxId{ raw: host_audio_create_ctx() }
+}
+
+fun implCloseContext(ctx: AudioCtxId) {
+	host_audio_close_ctx(ctx.raw)
+}
+
+fun implResume(ctx: AudioCtxId) {
+	host_audio_resume(ctx.raw)
+}
+
+fun implCurrentTime(ctx: AudioCtxId) -> F64 {
+	host_audio_current_time(ctx.raw)
+}
+
+fun implDestination(ctx: AudioCtxId) -> AudioNodeId {
+	AudioNodeId{ raw: host_audio_destination(ctx.raw) }
+}
+
+fun implCreateOscillator(ctx: AudioCtxId, waveType: String, freq: F64) -> AudioNodeId {
+	AudioNodeId{
+		raw: fixed (waveType) { host_audio_create_osc(ctx.raw, waveType.AsPtr(), waveType.Len() as I32, freq) }
+	}
+}
+
+fun implCreateGain(ctx: AudioCtxId, gain: F64) -> AudioNodeId {
+	AudioNodeId{ raw: host_audio_create_gain(ctx.raw, gain) }
+}
+
+fun implSetGain(node: AudioNodeId, gain: F64) {
+	host_audio_set_gain(node.raw, gain)
+}
+
+fun implSetFrequency(node: AudioNodeId, freq: F64) {
+	host_audio_set_freq(node.raw, freq)
+}
+
+fun implConnect(src: AudioNodeId, dst: AudioNodeId) {
+	host_audio_connect(src.raw, dst.raw)
+}
+
+fun implStartOscillator(node: AudioNodeId, whenSec: F64) {
+	host_audio_start_osc(node.raw, whenSec)
+}
+
+fun implStopOscillator(node: AudioNodeId, whenSec: F64) {
+	host_audio_stop_osc(node.raw, whenSec)
+}
+
+fun implActiveContextCount() -> I64 {
+	host_audio_active_ctxs() as I64
+}
+
+fun implReset() {
+}

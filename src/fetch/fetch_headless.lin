@@ -1,0 +1,71 @@
+//! Native headless mock backend for `web.fetch`.
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+struct MockEntry {
+	status: I32
+	body: String
+}
+
+struct FetchState {
+	nextId: I32
+	mocks: Map[String, MockEntry]
+	activeCount: I64
+}
+
+unsafe var gFetch: ?^FetchState = .None
+
+fun EnsureFetch() -> ^FetchState {
+	if let .Some(st) = gFetch {
+		return st
+	}
+	let st = box FetchState{ nextId: 1i32; mocks: Map[String, MockEntry].New(); activeCount: 0 }
+	gFetch = .Some(st)
+	st
+}
+
+fun implRequest(_method: String, url: String, _body: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	let st = EnsureFetch()
+	let id = st.nextId
+	st.nextId += 1i32
+	match st.mocks.Get(url) {
+		.Some(m) => {
+			cb(FetchResponse{
+				status: m.status
+				ok: m.status >= 200i32 && m.status < 300i32
+				body: m.body
+				error: ""
+			})
+		}
+		.None => {
+			cb(FetchResponse{
+				status: 404i32
+				ok: false
+				body: ""
+				error: "no mock response registered for " + url
+			})
+		}
+	}
+	FetchId{ raw: id }
+}
+
+fun implAbort(_id: FetchId) {
+}
+
+fun implActiveFetchCount() -> I64 {
+	EnsureFetch().activeCount
+}
+
+fun implMockResponse(url: String, status: I32, body: String) {
+	let st = EnsureFetch()
+	st.mocks.Set(url, MockEntry{ status: status; body: body })
+}
+
+fun implClearMocks() {
+	let st = EnsureFetch()
+	st.mocks = Map[String, MockEntry].New()
+}
+
+fun implReset() {
+	gFetch = .None
+}

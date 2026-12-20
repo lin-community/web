@@ -1,0 +1,472 @@
+//! Browser DOM backend for `js-none` (`--target js-web`) and `wasm32-none`.
+@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:Unsafe
+
+import web.bridge
+
+@Extern("__lin_web_dom_body")
+fun host_dom_body() -> I32
+
+@Extern("__lin_web_dom_query")
+fun host_dom_query(ptr: *U8, len: I32) -> I32
+
+@Extern("__lin_web_dom_query_all")
+fun host_dom_query_all(rootId: I32, ptr: *U8, len: I32) -> I32
+
+@Extern("__lin_web_dom_list_get")
+fun host_dom_list_get(idx: I32) -> I32
+
+@Extern("__lin_web_dom_create_element")
+fun host_dom_create_element(ptr: *U8, len: I32) -> I32
+
+@Extern("__lin_web_dom_create_text")
+fun host_dom_create_text(ptr: *U8, len: I32) -> I32
+
+@Extern("__lin_web_dom_create_comment")
+fun host_dom_create_comment(ptr: *U8, len: I32) -> I32
+
+@Extern("__lin_web_dom_create_fragment")
+fun host_dom_create_fragment() -> I32
+
+@Extern("__lin_web_dom_append_child")
+fun host_dom_append_child(parentId: I32, childId: I32)
+
+@Extern("__lin_web_dom_insert_before")
+fun host_dom_insert_before(parentId: I32, childId: I32, anchorId: I32)
+
+@Extern("__lin_web_dom_remove_child")
+fun host_dom_remove_child(parentId: I32, childId: I32)
+
+@Extern("__lin_web_dom_remove_node")
+fun host_dom_remove_node(nodeId: I32)
+
+@Extern("__lin_web_dom_clear_children")
+fun host_dom_clear_children(parentId: I32)
+
+@Extern("__lin_web_dom_parent_node")
+fun host_dom_parent_node(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_first_child")
+fun host_dom_first_child(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_next_sibling")
+fun host_dom_next_sibling(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_children")
+fun host_dom_children(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_set_text")
+fun host_dom_set_text(nodeId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_dom_get_text")
+fun host_dom_get_text(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_set_attr")
+fun host_dom_set_attr(nodeId: I32, nPtr: *U8, nLen: I32, vPtr: *U8, vLen: I32)
+
+@Extern("__lin_web_dom_get_attr")
+fun host_dom_get_attr(nodeId: I32, nPtr: *U8, nLen: I32) -> I32
+
+@Extern("__lin_web_dom_remove_attr")
+fun host_dom_remove_attr(nodeId: I32, nPtr: *U8, nLen: I32)
+
+@Extern("__lin_web_dom_has_attr")
+fun host_dom_has_attr(nodeId: I32, nPtr: *U8, nLen: I32) -> I32
+
+@Extern("__lin_web_dom_add_class")
+fun host_dom_add_class(nodeId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_dom_remove_class")
+fun host_dom_remove_class(nodeId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_dom_has_class")
+fun host_dom_has_class(nodeId: I32, ptr: *U8, len: I32) -> I32
+
+@Extern("__lin_web_dom_set_style")
+fun host_dom_set_style(nodeId: I32, pPtr: *U8, pLen: I32, vPtr: *U8, vLen: I32)
+
+@Extern("__lin_web_dom_get_style")
+fun host_dom_get_style(nodeId: I32, pPtr: *U8, pLen: I32) -> I32
+
+@Extern("__lin_web_dom_remove_style")
+fun host_dom_remove_style(nodeId: I32, pPtr: *U8, pLen: I32)
+
+@Extern("__lin_web_dom_set_value")
+fun host_dom_set_value(nodeId: I32, ptr: *U8, len: I32)
+
+@Extern("__lin_web_dom_get_value")
+fun host_dom_get_value(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_set_checked")
+fun host_dom_set_checked(nodeId: I32, checked: I32)
+
+@Extern("__lin_web_dom_get_checked")
+fun host_dom_get_checked(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_set_disabled")
+fun host_dom_set_disabled(nodeId: I32, disabled: I32)
+
+@Extern("__lin_web_dom_get_disabled")
+fun host_dom_get_disabled(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_focus")
+fun host_dom_focus(nodeId: I32)
+
+@Extern("__lin_web_dom_blur")
+fun host_dom_blur(nodeId: I32)
+
+@Extern("__lin_web_dom_listen")
+fun host_dom_listen(nodeId: I32, tPtr: *U8, tLen: I32, listenerId: I32)
+
+@Extern("__lin_web_dom_unlisten")
+fun host_dom_unlisten(listenerId: I32)
+
+@Extern("__lin_web_dom_to_html")
+fun host_dom_to_html(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_inner_html")
+fun host_dom_inner_html(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_tag_name")
+fun host_dom_tag_name(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_node_kind")
+fun host_dom_node_kind(nodeId: I32) -> I32
+
+@Extern("__lin_web_dom_dispatch")
+fun host_dom_dispatch(nodeId: I32, tPtr: *U8, tLen: I32, kPtr: *U8, kLen: I32)
+
+@Extern("__lin_web_dom_reset")
+fun host_dom_reset()
+
+struct BrowserListener {
+	id: I32
+	nodeId: I32
+	handler: (Event) -> Unit
+	active: Bool
+}
+
+struct BrowserDomState {
+	nextEventId: I32
+	listeners: Map[I32, ^BrowserListener]
+	activeCount: I64
+}
+
+unsafe var gBrowserDom: ?^BrowserDomState = .None
+
+fun EnsureBrowserDom() -> ^BrowserDomState {
+	if let .Some(st) = gBrowserDom {
+		return st
+	}
+	let st = box BrowserDomState{
+		nextEventId: 1i32
+		listeners: Map[I32, ^BrowserListener].New()
+		activeCount: 0
+	}
+	gBrowserDom = .Some(st)
+	st
+}
+
+@Export("__lin_web_dispatch_event")
+pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, valueLen: I32, keyLen: I32, typeLen: I32) {
+	let st = EnsureBrowserDom()
+	let value = bridge.PullStringSlot(0i32, valueLen)
+	let key = bridge.PullStringSlot(1i32, keyLen)
+	let eventType = bridge.PullStringSlot(2i32, typeLen)
+	if let .Some(entry) = st.listeners.Get(listenerId) {
+		if entry.active {
+			let cb = entry.handler
+			cb(Event{
+				eventType: eventType
+				target: NodeId{ raw: targetId }
+				value: value
+				checked: checked != 0i32
+				key: key
+			})
+		}
+	}
+}
+
+fun implDocumentBody() -> NodeId {
+	NodeId{ raw: host_dom_body() }
+}
+
+fun implQuerySelector(selector: String) -> ?NodeId {
+	let id = fixed (selector) { host_dom_query(selector.AsPtr(), selector.Len() as I32) }
+	if id <= 0i32 { return .None }
+	.Some(NodeId{ raw: id })
+}
+
+fun implQuerySelectorAll(root: NodeId, selector: String) -> List[NodeId] {
+	let count = fixed (selector) { host_dom_query_all(root.raw, selector.AsPtr(), selector.Len() as I32) }
+	var out = List[NodeId].New()
+	for i in 0..count as I64 {
+		let id = host_dom_list_get(i as I32)
+		if id > 0i32 {
+			out.Push(NodeId{ raw: id })
+		}
+	}
+	out
+}
+
+fun implCreateElement(tag: String) -> NodeId {
+	NodeId{
+		raw: fixed (tag) { host_dom_create_element(tag.AsPtr(), tag.Len() as I32) }
+	}
+}
+
+fun implCreateText(text: String) -> NodeId {
+	NodeId{
+		raw: fixed (text) { host_dom_create_text(text.AsPtr(), text.Len() as I32) }
+	}
+}
+
+fun implCreateComment(text: String) -> NodeId {
+	NodeId{
+		raw: fixed (text) { host_dom_create_comment(text.AsPtr(), text.Len() as I32) }
+	}
+}
+
+fun implCreateFragment() -> NodeId {
+	NodeId{ raw: host_dom_create_fragment() }
+}
+
+fun implAppendChild(parent: NodeId, child: NodeId) {
+	host_dom_append_child(parent.raw, child.raw)
+}
+
+fun implInsertBefore(parent: NodeId, child: NodeId, anchor: NodeId) {
+	host_dom_insert_before(parent.raw, child.raw, anchor.raw)
+}
+
+fun implRemoveChild(parent: NodeId, child: NodeId) {
+	host_dom_remove_child(parent.raw, child.raw)
+}
+
+fun implRemoveNode(node: NodeId) {
+	host_dom_remove_node(node.raw)
+}
+
+fun implClearChildren(parent: NodeId) {
+	host_dom_clear_children(parent.raw)
+}
+
+fun implParentNode(node: NodeId) -> ?NodeId {
+	let id = host_dom_parent_node(node.raw)
+	if id <= 0i32 { return .None }
+	.Some(NodeId{ raw: id })
+}
+
+fun implFirstChild(node: NodeId) -> ?NodeId {
+	let id = host_dom_first_child(node.raw)
+	if id <= 0i32 { return .None }
+	.Some(NodeId{ raw: id })
+}
+
+fun implNextSibling(node: NodeId) -> ?NodeId {
+	let id = host_dom_next_sibling(node.raw)
+	if id <= 0i32 { return .None }
+	.Some(NodeId{ raw: id })
+}
+
+fun implChildren(node: NodeId) -> List[NodeId] {
+	let count = host_dom_children(node.raw)
+	var out = List[NodeId].New()
+	for i in 0..count as I64 {
+		let id = host_dom_list_get(i as I32)
+		if id > 0i32 {
+			out.Push(NodeId{ raw: id })
+		}
+	}
+	out
+}
+
+fun implSetText(node: NodeId, text: String) {
+	fixed (text) {
+		host_dom_set_text(node.raw, text.AsPtr(), text.Len() as I32)
+	}
+}
+
+fun implGetText(node: NodeId) -> String {
+	let len = host_dom_get_text(node.raw)
+	bridge.PullString(len)
+}
+
+fun implSetAttr(node: NodeId, name: String, value: String) {
+	fixed (name, value) {
+		host_dom_set_attr(node.raw, name.AsPtr(), name.Len() as I32, value.AsPtr(), value.Len() as I32)
+	}
+}
+
+fun implGetAttr(node: NodeId, name: String) -> ?String {
+	let len = fixed (name) { host_dom_get_attr(node.raw, name.AsPtr(), name.Len() as I32) }
+	if len < 0i32 { return .None }
+	.Some(bridge.PullString(len))
+}
+
+fun implRemoveAttr(node: NodeId, name: String) {
+	fixed (name) {
+		host_dom_remove_attr(node.raw, name.AsPtr(), name.Len() as I32)
+	}
+}
+
+fun implHasAttr(node: NodeId, name: String) -> Bool {
+	fixed (name) {
+		host_dom_has_attr(node.raw, name.AsPtr(), name.Len() as I32) != 0i32
+	}
+}
+
+fun implAddClass(node: NodeId, name: String) {
+	fixed (name) {
+		host_dom_add_class(node.raw, name.AsPtr(), name.Len() as I32)
+	}
+}
+
+fun implRemoveClass(node: NodeId, name: String) {
+	fixed (name) {
+		host_dom_remove_class(node.raw, name.AsPtr(), name.Len() as I32)
+	}
+}
+
+fun implHasClass(node: NodeId, name: String) -> Bool {
+	fixed (name) {
+		host_dom_has_class(node.raw, name.AsPtr(), name.Len() as I32) != 0i32
+	}
+}
+
+fun implSetStyle(node: NodeId, prop: String, value: String) {
+	fixed (prop, value) {
+		host_dom_set_style(node.raw, prop.AsPtr(), prop.Len() as I32, value.AsPtr(), value.Len() as I32)
+	}
+}
+
+fun implGetStyle(node: NodeId, prop: String) -> ?String {
+	let len = fixed (prop) { host_dom_get_style(node.raw, prop.AsPtr(), prop.Len() as I32) }
+	if len < 0i32 { return .None }
+	.Some(bridge.PullString(len))
+}
+
+fun implRemoveStyle(node: NodeId, prop: String) {
+	fixed (prop) {
+		host_dom_remove_style(node.raw, prop.AsPtr(), prop.Len() as I32)
+	}
+}
+
+fun implSetValue(node: NodeId, value: String) {
+	fixed (value) {
+		host_dom_set_value(node.raw, value.AsPtr(), value.Len() as I32)
+	}
+}
+
+fun implGetValue(node: NodeId) -> String {
+	let len = host_dom_get_value(node.raw)
+	bridge.PullString(len)
+}
+
+fun implSetChecked(node: NodeId, checked: Bool) {
+	host_dom_set_checked(node.raw, if checked { 1i32 } else { 0i32 })
+}
+
+fun implGetChecked(node: NodeId) -> Bool {
+	host_dom_get_checked(node.raw) != 0i32
+}
+
+fun implSetDisabled(node: NodeId, disabled: Bool) {
+	host_dom_set_disabled(node.raw, if disabled { 1i32 } else { 0i32 })
+}
+
+fun implGetDisabled(node: NodeId) -> Bool {
+	host_dom_get_disabled(node.raw) != 0i32
+}
+
+fun implFocus(node: NodeId) {
+	host_dom_focus(node.raw)
+}
+
+fun implBlur(node: NodeId) {
+	host_dom_blur(node.raw)
+}
+
+fun implListen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
+	if !node.IsValid() { return EventId.Invalid() }
+	let st = EnsureBrowserDom()
+	let id = st.nextEventId
+	st.nextEventId += 1i32
+	let entry = box BrowserListener{
+		id: id
+		nodeId: node.raw
+		handler: handler
+		active: true
+	}
+	st.listeners.Set(id, entry)
+	st.activeCount += 1
+	fixed (eventType) {
+		host_dom_listen(node.raw, eventType.AsPtr(), eventType.Len() as I32, id)
+	}
+	EventId{ raw: id }
+}
+
+fun implUnlisten(id: EventId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserDom()
+	if let .Some(entry) = st.listeners.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeCount -= 1
+		}
+		_ = st.listeners.Delete(id.raw)
+	}
+	host_dom_unlisten(id.raw)
+}
+
+fun implActiveListenerCount() -> I64 {
+	let st = EnsureBrowserDom()
+	st.activeCount
+}
+
+fun implNodeListenerCount(node: NodeId) -> I64 {
+	let st = EnsureBrowserDom()
+	var count = 0
+	let vals = st.listeners.Values()
+	for i in 0..vals.Len() {
+		if let .Some(entry) = vals.Get(i) {
+			if entry.active && entry.nodeId == node.raw {
+				count += 1
+			}
+		}
+	}
+	count
+}
+
+fun implToHtml(node: NodeId) -> String {
+	let len = host_dom_to_html(node.raw)
+	bridge.PullString(len)
+}
+
+fun implInnerHtml(node: NodeId) -> String {
+	let len = host_dom_inner_html(node.raw)
+	bridge.PullString(len)
+}
+
+fun implTagName(node: NodeId) -> String {
+	let len = host_dom_tag_name(node.raw)
+	bridge.PullString(len)
+}
+
+fun implNodeKind(node: NodeId) -> String {
+	let len = host_dom_node_kind(node.raw)
+	bridge.PullString(len)
+}
+
+fun implDispatchEvent(node: NodeId, event: Event) {
+	let et = event.eventType
+	let k = event.key
+	fixed (et, k) {
+		host_dom_dispatch(node.raw, et.AsPtr(), et.Len() as I32, k.AsPtr(), k.Len() as I32)
+	}
+}
+
+fun implReset() {
+	gBrowserDom = .None
+	host_dom_reset()
+}

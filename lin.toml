@@ -1,0 +1,9 @@
+[package]
+name = "web"
+version = "0.1.0"
+entry = "src"
+description = "Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for Lin."
+description_zh = "面向 Lin 的零依赖浏览器 Web API 绑定与原生无头 DOM/SSR 运行时。"
+license = "Apache-2.0"
+
+[dependencies]

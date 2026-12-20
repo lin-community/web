@@ -1,0 +1,177 @@
+//! Window APIs: timers, animation frames, location/hash routing, localStorage, and console.
+
+import web.dom
+
+/// Opaque handle to a scheduled timeout.
+pub struct TimerId {
+	pub raw: I32
+}
+
+def TimerId {
+	pub fun Invalid() -> TimerId {
+		TimerId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def TimerId: Eq {
+	pub fun Eq(self, other: TimerId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def TimerId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Opaque handle to a scheduled animation frame callback.
+pub struct RafId {
+	pub raw: I32
+}
+
+def RafId {
+	pub fun Invalid() -> RafId {
+		RafId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def RafId: Eq {
+	pub fun Eq(self, other: RafId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def RafId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+/// Schedules a one-shot callback after `delayMs` milliseconds.
+pub fun SetTimeout(delayMs: I32, cb: () -> Unit) -> TimerId {
+	implSetTimeout(delayMs, cb)
+}
+
+/// Cancels a scheduled timeout.
+pub fun ClearTimeout(id: TimerId) {
+	implClearTimeout(id)
+}
+
+/// Returns the number of currently pending timeouts.
+pub fun ActiveTimerCount() -> I64 {
+	implActiveTimerCount()
+}
+
+/// Executes all pending timeouts immediately (headless testing helper).
+pub fun FlushTimers() {
+	implFlushTimers()
+}
+
+/// Requests an animation frame callback receiving the timestamp in milliseconds.
+pub fun RequestAnimationFrame(cb: (F64) -> Unit) -> RafId {
+	implRequestAnimationFrame(cb)
+}
+
+/// Cancels a scheduled animation frame callback.
+pub fun CancelAnimationFrame(id: RafId) {
+	implCancelAnimationFrame(id)
+}
+
+/// Returns the number of currently pending animation frame callbacks.
+pub fun ActiveRafCount() -> I64 {
+	implActiveRafCount()
+}
+
+/// Executes all pending animation frame callbacks with `timestampMs` (headless testing helper).
+pub fun FlushAnimationFrames(timestampMs: F64) {
+	implFlushAnimationFrames(timestampMs)
+}
+
+/// Returns `window.location.href`.
+pub fun GetLocationHref() -> String {
+	implGetLocationHref()
+}
+
+/// Returns `window.location.pathname`.
+pub fun GetPathname() -> String {
+	implGetPathname()
+}
+
+/// Updates the current pathname (via `history.pushState` in browsers).
+pub fun SetPathname(path: String) {
+	implSetPathname(path)
+}
+
+/// Returns `window.location.hash` (e.g. `"#/active"` or `""`).
+pub fun GetHash() -> String {
+	implGetHash()
+}
+
+/// Updates `window.location.hash` (normalizing a leading `#` if non-empty).
+pub fun SetHash(hash: String) {
+	implSetHash(hash)
+}
+
+/// Registers a `hashchange` listener receiving the new hash string.
+pub fun OnHashChange(cb: (String) -> Unit) -> dom.EventId {
+	implOnHashChange(cb)
+}
+
+/// Unregisters a `hashchange` listener.
+pub fun OffHashChange(id: dom.EventId) {
+	implOffHashChange(id)
+}
+
+/// Returns the number of currently active `hashchange` listeners.
+pub fun ActiveHashListenerCount() -> I64 {
+	implActiveHashListenerCount()
+}
+
+/// Programmatically updates the hash and dispatches `hashchange` listeners.
+pub fun DispatchHashChange(newHash: String) {
+	implDispatchHashChange(newHash)
+}
+
+/// Reads an entry from `localStorage`.
+pub fun StorageGet(key: String) -> ?String {
+	implStorageGet(key)
+}
+
+/// Writes an entry to `localStorage`.
+pub fun StorageSet(key: String, value: String) {
+	implStorageSet(key, value)
+}
+
+/// Removes an entry from `localStorage`.
+pub fun StorageRemove(key: String) {
+	implStorageRemove(key)
+}
+
+/// Clears all entries from `localStorage`.
+pub fun StorageClear() {
+	implStorageClear()
+}
+
+/// Returns the number of entries in `localStorage`.
+pub fun StorageLen() -> I64 {
+	implStorageLen()
+}
+
+/// Logs a message to the console.
+pub fun ConsoleLog(msg: String) {
+	implConsoleLog(msg)
+}
+
+/// Resets window mock state (timers, RAF, location/hash, hash listeners, localStorage).
+pub fun Reset() {
+	implReset()
+}

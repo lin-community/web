@@ -1,0 +1,23 @@
+//! Low-level browser Web API bindings and native headless DOM/SSR runtime.
+
+import web.audio
+import web.canvas
+import web.dom
+import web.fetch
+import web.window
+
+pub const VERSION: String = "0.1.0"
+
+/// Returns true when compiled for browser targets (`js-none` or `wasm32-none`).
+pub fun IsBrowserTarget() -> Bool {
+	BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding
+}
+
+/// Resets all headless/mock states across `dom`, `window`, `canvas`, `fetch`, and `audio`.
+pub fun Reset() {
+	dom.Reset()
+	window.Reset()
+	canvas.Reset()
+	fetch.Reset()
+	audio.Reset()
+}

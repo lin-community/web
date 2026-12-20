@@ -1,0 +1,12 @@
+.lin/
+dist/
+*.exe
+*.out
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+*.o
+*.obj
+*.wasm

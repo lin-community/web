@@ -1,0 +1,227 @@
+//! Native headless mock backend for `web.canvas`.
+@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:Unsafe
+
+import web.dom
+
+struct MockCanvasCtx {
+	id: I32
+	nodeId: I32
+	commands: List[String]
+}
+
+struct CanvasState {
+	nextId: I32
+	ctxs: Map[I32, ^MockCanvasCtx]
+}
+
+unsafe var gCanvas: ?^CanvasState = .None
+
+fun EnsureCanvas() -> ^CanvasState {
+	if let .Some(st) = gCanvas {
+		return st
+	}
+	let st = box CanvasState{ nextId: 1i32; ctxs: Map[I32, ^MockCanvasCtx].New() }
+	gCanvas = .Some(st)
+	st
+}
+
+fun Record(ctx: CanvasCtxId, cmd: String) {
+	let st = EnsureCanvas()
+	if let .Some(c) = st.ctxs.Get(ctx.raw) {
+		c.commands.Push(cmd)
+	}
+}
+
+fun implGetContext2D(canvasNode: dom.NodeId) -> CanvasCtxId {
+	if !canvasNode.IsValid() { return CanvasCtxId.Invalid() }
+	let st = EnsureCanvas()
+	let id = st.nextId
+	st.nextId += 1i32
+	let c = box MockCanvasCtx{ id: id; nodeId: canvasNode.raw; commands: List[String].New() }
+	st.ctxs.Set(id, c)
+	CanvasCtxId{ raw: id }
+}
+
+fun implReleaseContext(ctx: CanvasCtxId) {
+	let st = EnsureCanvas()
+	_ = st.ctxs.Delete(ctx.raw)
+}
+
+fun implSave(ctx: CanvasCtxId) {
+	Record(ctx, "save")
+}
+
+fun implRestore(ctx: CanvasCtxId) {
+	Record(ctx, "restore")
+}
+
+fun implSetFillStyle(ctx: CanvasCtxId, color: String) {
+	Record(ctx, "fillStyle=" + color)
+}
+
+fun implSetStrokeStyle(ctx: CanvasCtxId, color: String) {
+	Record(ctx, "strokeStyle=" + color)
+}
+
+fun implSetLineWidth(ctx: CanvasCtxId, width: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("lineWidth=")
+	sb.AppendF64(width)
+	Record(ctx, sb.Build())
+}
+
+fun implSetFont(ctx: CanvasCtxId, font: String) {
+	Record(ctx, "font=" + font)
+}
+
+fun implSetGlobalAlpha(ctx: CanvasCtxId, alpha: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("globalAlpha=")
+	sb.AppendF64(alpha)
+	Record(ctx, sb.Build())
+}
+
+fun FormatRectCmd(name: String, x: F64, y: F64, w: F64, h: F64) -> String {
+	var sb = StringBuilder.New()
+	sb.Append(name)
+	sb.Append("(")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(",")
+	sb.AppendF64(w)
+	sb.Append(",")
+	sb.AppendF64(h)
+	sb.Append(")")
+	sb.Build()
+}
+
+fun implClearRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	Record(ctx, FormatRectCmd("clearRect", x, y, w, h))
+}
+
+fun implFillRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	Record(ctx, FormatRectCmd("fillRect", x, y, w, h))
+}
+
+fun implStrokeRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	Record(ctx, FormatRectCmd("strokeRect", x, y, w, h))
+}
+
+fun implBeginPath(ctx: CanvasCtxId) {
+	Record(ctx, "beginPath")
+}
+
+fun implClosePath(ctx: CanvasCtxId) {
+	Record(ctx, "closePath")
+}
+
+fun implMoveTo(ctx: CanvasCtxId, x: F64, y: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("moveTo(")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implLineTo(ctx: CanvasCtxId, x: F64, y: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("lineTo(")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implArc(ctx: CanvasCtxId, x: F64, y: F64, r: F64, startAngle: F64, endAngle: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("arc(")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(",")
+	sb.AppendF64(r)
+	sb.Append(",")
+	sb.AppendF64(startAngle)
+	sb.Append(",")
+	sb.AppendF64(endAngle)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implFill(ctx: CanvasCtxId) {
+	Record(ctx, "fill")
+}
+
+fun implStroke(ctx: CanvasCtxId) {
+	Record(ctx, "stroke")
+}
+
+fun implFillText(ctx: CanvasCtxId, text: String, x: F64, y: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("fillText(")
+	sb.Append(text)
+	sb.Append(",")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implTranslate(ctx: CanvasCtxId, x: F64, y: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("translate(")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implScale(ctx: CanvasCtxId, x: F64, y: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("scale(")
+	sb.AppendF64(x)
+	sb.Append(",")
+	sb.AppendF64(y)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implRotate(ctx: CanvasCtxId, angle: F64) {
+	var sb = StringBuilder.New()
+	sb.Append("rotate(")
+	sb.AppendF64(angle)
+	sb.Append(")")
+	Record(ctx, sb.Build())
+}
+
+fun implCommandCount(ctx: CanvasCtxId) -> I64 {
+	let st = EnsureCanvas()
+	if let .Some(c) = st.ctxs.Get(ctx.raw) {
+		return c.commands.Len()
+	}
+	0
+}
+
+fun implCommands(ctx: CanvasCtxId) -> List[String] {
+	let st = EnsureCanvas()
+	var out = List[String].New()
+	if let .Some(c) = st.ctxs.Get(ctx.raw) {
+		for i in 0..c.commands.Len() {
+			if let .Some(cmd) = c.commands.Get(i) {
+				out.Push(cmd)
+			}
+		}
+	}
+	out
+}
+
+fun implReset() {
+	gCanvas = .None
+}

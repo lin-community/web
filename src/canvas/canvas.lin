@@ -1,0 +1,137 @@
+//! HTML5 Canvas 2D Context bindings and headless command recorder.
+
+import web.dom
+
+/// Opaque handle to a Canvas 2D rendering context.
+pub struct CanvasCtxId {
+	pub raw: I32
+}
+
+def CanvasCtxId {
+	pub fun Invalid() -> CanvasCtxId {
+		CanvasCtxId{ raw: 0i32 }
+	}
+
+	pub fun IsValid(self) -> Bool {
+		self.raw > 0i32
+	}
+}
+
+def CanvasCtxId: Eq {
+	pub fun Eq(self, other: CanvasCtxId) -> Bool {
+		self.raw == other.raw
+	}
+}
+
+def CanvasCtxId: Hash {
+	pub fun Hash(self) -> U64 {
+		self.raw as U64
+	}
+}
+
+pub fun GetContext2D(canvasNode: dom.NodeId) -> CanvasCtxId {
+	implGetContext2D(canvasNode)
+}
+
+pub fun ReleaseContext(ctx: CanvasCtxId) {
+	implReleaseContext(ctx)
+}
+
+pub fun Save(ctx: CanvasCtxId) {
+	implSave(ctx)
+}
+
+pub fun Restore(ctx: CanvasCtxId) {
+	implRestore(ctx)
+}
+
+pub fun SetFillStyle(ctx: CanvasCtxId, color: String) {
+	implSetFillStyle(ctx, color)
+}
+
+pub fun SetStrokeStyle(ctx: CanvasCtxId, color: String) {
+	implSetStrokeStyle(ctx, color)
+}
+
+pub fun SetLineWidth(ctx: CanvasCtxId, width: F64) {
+	implSetLineWidth(ctx, width)
+}
+
+pub fun SetFont(ctx: CanvasCtxId, font: String) {
+	implSetFont(ctx, font)
+}
+
+pub fun SetGlobalAlpha(ctx: CanvasCtxId, alpha: F64) {
+	implSetGlobalAlpha(ctx, alpha)
+}
+
+pub fun ClearRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	implClearRect(ctx, x, y, w, h)
+}
+
+pub fun FillRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	implFillRect(ctx, x, y, w, h)
+}
+
+pub fun StrokeRect(ctx: CanvasCtxId, x: F64, y: F64, w: F64, h: F64) {
+	implStrokeRect(ctx, x, y, w, h)
+}
+
+pub fun BeginPath(ctx: CanvasCtxId) {
+	implBeginPath(ctx)
+}
+
+pub fun ClosePath(ctx: CanvasCtxId) {
+	implClosePath(ctx)
+}
+
+pub fun MoveTo(ctx: CanvasCtxId, x: F64, y: F64) {
+	implMoveTo(ctx, x, y)
+}
+
+pub fun LineTo(ctx: CanvasCtxId, x: F64, y: F64) {
+	implLineTo(ctx, x, y)
+}
+
+pub fun Arc(ctx: CanvasCtxId, x: F64, y: F64, r: F64, startAngle: F64, endAngle: F64) {
+	implArc(ctx, x, y, r, startAngle, endAngle)
+}
+
+pub fun Fill(ctx: CanvasCtxId) {
+	implFill(ctx)
+}
+
+pub fun Stroke(ctx: CanvasCtxId) {
+	implStroke(ctx)
+}
+
+pub fun FillText(ctx: CanvasCtxId, text: String, x: F64, y: F64) {
+	implFillText(ctx, text, x, y)
+}
+
+pub fun Translate(ctx: CanvasCtxId, x: F64, y: F64) {
+	implTranslate(ctx, x, y)
+}
+
+pub fun Scale(ctx: CanvasCtxId, x: F64, y: F64) {
+	implScale(ctx, x, y)
+}
+
+pub fun Rotate(ctx: CanvasCtxId, angle: F64) {
+	implRotate(ctx, angle)
+}
+
+/// Returns the number of recorded draw commands (headless testing helper).
+pub fun CommandCount(ctx: CanvasCtxId) -> I64 {
+	implCommandCount(ctx)
+}
+
+/// Returns the list of recorded draw commands (headless testing helper).
+pub fun Commands(ctx: CanvasCtxId) -> List[String] {
+	implCommands(ctx)
+}
+
+/// Resets canvas mock state.
+pub fun Reset() {
+	implReset()
+}

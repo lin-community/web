@@ -1,0 +1,99 @@
+//! Browser Fetch backend (`js-none` & `wasm32-none`).
+@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:Unsafe
+
+import web.bridge
+
+@Extern("__lin_web_fetch_request")
+fun host_fetch_request(id: I32, mPtr: *U8, mLen: I32, uPtr: *U8, uLen: I32, bPtr: *U8, bLen: I32)
+
+@Extern("__lin_web_fetch_abort")
+fun host_fetch_abort(id: I32)
+
+struct BrowserFetchEntry {
+	id: I32
+	cb: (FetchResponse) -> Unit
+	active: Bool
+}
+
+struct BrowserFetchState {
+	nextId: I32
+	entries: Map[I32, ^BrowserFetchEntry]
+	activeCount: I64
+}
+
+unsafe var gBrowserFetch: ?^BrowserFetchState = .None
+
+fun EnsureBrowserFetch() -> ^BrowserFetchState {
+	if let .Some(st) = gBrowserFetch {
+		return st
+	}
+	let st = box BrowserFetchState{
+		nextId: 1i32
+		entries: Map[I32, ^BrowserFetchEntry].New()
+		activeCount: 0
+	}
+	gBrowserFetch = .Some(st)
+	st
+}
+
+@Export("__lin_web_dispatch_fetch")
+pub fun DispatchBrowserFetch(id: I32, status: I32, ok: I32, bodyLen: I32, errLen: I32) {
+	let st = EnsureBrowserFetch()
+	let body = bridge.PullStringSlot(0i32, bodyLen)
+	let err = bridge.PullStringSlot(1i32, errLen)
+	if let .Some(entry) = st.entries.Get(id) {
+		if entry.active {
+			entry.active = false
+			st.activeCount -= 1
+			_ = st.entries.Delete(id)
+			let f = entry.cb
+			f(FetchResponse{
+				status: status
+				ok: ok != 0i32
+				body: body
+				error: err
+			})
+		}
+	}
+}
+
+fun implRequest(method: String, url: String, body: String, cb: (FetchResponse) -> Unit) -> FetchId {
+	let st = EnsureBrowserFetch()
+	let id = st.nextId
+	st.nextId += 1i32
+	let entry = box BrowserFetchEntry{ id: id; cb: cb; active: true }
+	st.entries.Set(id, entry)
+	st.activeCount += 1
+	fixed (method, url, body) {
+		host_fetch_request(id, method.AsPtr(), method.Len() as I32, url.AsPtr(), url.Len() as I32, body.AsPtr(), body.Len() as I32)
+	}
+	FetchId{ raw: id }
+}
+
+fun implAbort(id: FetchId) {
+	if id.raw <= 0i32 { return }
+	let st = EnsureBrowserFetch()
+	if let .Some(entry) = st.entries.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeCount -= 1
+		}
+		_ = st.entries.Delete(id.raw)
+	}
+	host_fetch_abort(id.raw)
+}
+
+fun implActiveFetchCount() -> I64 {
+	EnsureBrowserFetch().activeCount
+}
+
+fun implMockResponse(_url: String, _status: I32, _body: String) {
+}
+
+fun implClearMocks() {
+}
+
+fun implReset() {
+	gBrowserFetch = .None
+}
