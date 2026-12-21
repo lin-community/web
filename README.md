@@ -1,6 +1,6 @@
 # web (`lin-community/web`)
 
-Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev) (`0.20.0+`).
+Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev). This local version has been verified with Lin `0.19.2`.
 
 ## Architecture
 
@@ -27,6 +27,13 @@ Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for
 | `web.audio` | `AudioCtxId`, `AudioNodeId`, `CreateContext`/`CloseContext`/`Resume`/`CurrentTime`/`Destination`, `CreateOscillator`/`CreateGain`/`SetGain`/`SetFrequency`/`Connect`/`StartOscillator`/`StopOscillator` |
 
 ## Usage
+
+### Input, focus and DOM lifetime
+
+- `dom.Event` exposes `pointerId`, `pointerType`, `isPrimary`, keyboard modifiers, `repeat` and `isComposing`. Call `dom.PreventDefault()` synchronously inside a listener to cancel just the matching gesture. Nested dispatch restores the outer event. `dom.DefaultPrevented()` reports its current state.
+- `dom.SetPointerCapture(node, ev.pointerId)` returns whether capture succeeded. Handle `pointerup`, `pointercancel` and `lostpointercapture`. Use `dom.HasPointerCapture` and `dom.ReleasePointerCapture` for cleanup. Native tests can dispatch a `dom.Event` with pointer fields via `dom.DispatchEvent`.
+- `dom.ActiveElement()` pairs with `dom.Focus` and `dom.Blur`. `dom.ScrollTo` scrolls a container and `window.ScrollBy` scrolls the viewport. `dom.AnimateOffset` animates a layout delta in CSS pixels over the specified milliseconds and respects reduced motion. Scrolling and animation are no-ops in headless tests.
+- `dom.RemoveNode` detaches a reusable node. After stopping listeners and observers, use `dom.DisposeTree` for permanent teardown. It releases all descendant handles except subtrees marked with `dom.PreserveTree(node, true)`. Clear that flag before final disposal. `dom.ActiveNodeCount()` reports currently retained handles, including text, comment and detached nodes.
 
 ### Installation
 
@@ -79,6 +86,12 @@ lin build --target js-none -o dist/app.mjs
   import { loadLinWeb } from './bridge/lin-web.mjs'
   await loadLinWeb('./dist/app.mjs', { entry: 'Mount' })
 </script>
+```
+
+For a static page without an inline script, place both bridge modules together and declare the Lin module in markup. The module path is relative to the page.
+
+```html
+<script type="module" src="./bridge/lin-mount.mjs" data-lin-module="./dist/app.mjs" data-lin-entry="Mount"></script>
 ```
 
 ## Development

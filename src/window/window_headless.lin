@@ -457,6 +457,9 @@ fun implInnerWidth() -> F64 {
 	EnsureWin().innerWidth
 }
 
+fun implScrollBy(_dx: F64, _dy: F64) {
+}
+
 fun implInnerHeight() -> F64 {
 	EnsureWin().innerHeight
 }

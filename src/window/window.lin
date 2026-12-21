@@ -256,6 +256,11 @@ pub fun InnerWidth() -> F64 {
 	implInnerWidth()
 }
 
+/// Scroll the viewport by CSS pixels synchronously. Headless has no layout engine.
+pub fun ScrollBy(dx: F64, dy: F64) {
+	implScrollBy(dx, dy)
+}
+
 /// Returns `window.innerHeight`.
 pub fun InnerHeight() -> F64 {
 	implInnerHeight()

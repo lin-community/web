@@ -69,6 +69,11 @@ pub struct Event {
 	pub shiftKey: Bool = false
 	pub altKey: Bool = false
 	pub metaKey: Bool = false
+	pub pointerId: I32 = 0i32
+	pub pointerType: String = ""
+	pub isPrimary: Bool = true
+	pub repeat: Bool = false
+	pub isComposing: Bool = false
 }
 
 /// Element layout rectangle (mirrors `DOMRect`).
@@ -150,6 +155,23 @@ pub fun RemoveChild(parent: NodeId, child: NodeId) {
 /// Removes `node` from its current parent, if attached.
 pub fun RemoveNode(node: NodeId) {
 	implRemoveNode(node)
+}
+
+/// Permanently detach a subtree and release its NodeIds. Call after scope-owned
+/// listeners/observers have been stopped. Use RemoveNode for temporary detachment.
+pub fun DisposeTree(node: NodeId) {
+	implDisposeTree(node)
+}
+
+/// Mark an externally owned subtree to be detached intact during DisposeTree.
+/// Clear this flag before disposing it when the external owner is finished.
+pub fun PreserveTree(node: NodeId, preserve: Bool) {
+	implPreserveTree(node, preserve)
+}
+
+/// DOM handles currently held by the backend, including detached nodes.
+pub fun ActiveNodeCount() -> I64 {
+	implActiveNodeCount()
 }
 
 /// Removes all children from `parent`.
@@ -286,6 +308,39 @@ pub fun Blur(node: NodeId) {
 	implBlur(node)
 }
 
+/// The focused element, falling back to the document body.
+pub fun ActiveElement() -> NodeId {
+	implActiveElement()
+}
+
+/// Cancel the current event's default action synchronously inside a listener.
+pub fun PreventDefault() {
+	implPreventDefault()
+}
+
+/// True if the event being dispatched has already been canceled.
+pub fun DefaultPrevented() -> Bool {
+	implDefaultPrevented()
+}
+
+/// Retarget subsequent pointer events to this node until release or pointerup/cancel.
+pub fun SetPointerCapture(node: NodeId, pointerId: I32) -> Bool {
+	implSetPointerCapture(node, pointerId)
+}
+
+pub fun HasPointerCapture(node: NodeId, pointerId: I32) -> Bool {
+	implHasPointerCapture(node, pointerId)
+}
+
+pub fun ReleasePointerCapture(node: NodeId, pointerId: I32) {
+	implReleasePointerCapture(node, pointerId)
+}
+
+/// Animate a relative offset back to the element's layout position. No-op in headless mode.
+pub fun AnimateOffset(node: NodeId, dx: F64, dy: F64, durationMs: I32) {
+	implAnimateOffset(node, dx, dy, durationMs)
+}
+
 /// Registers an event listener for `eventType` on `node`, returning an `EventId` for `Unlisten`.
 pub fun Listen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> EventId {
 	implListenWithOptions(node, eventType, false, false, handler)
@@ -329,6 +384,11 @@ pub fun SetInnerHtml(node: NodeId, html: String) {
 /// Scrolls `node` into the visible area of the browser window.
 pub fun ScrollIntoView(node: NodeId) {
 	implScrollIntoView(node)
+}
+
+/// Scroll an element's own content to a CSS pixel offset.
+pub fun ScrollTo(node: NodeId, x: F64, y: F64) {
+	implScrollTo(node, x, y)
 }
 
 /// Returns the bounding client rectangle of `node`.

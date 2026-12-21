@@ -101,6 +101,9 @@ fun host_win_inner_width() -> F64
 @Extern("__lin_web_win_inner_height")
 fun host_win_inner_height() -> F64
 
+@Extern("__lin_web_win_scroll_by")
+fun host_win_scroll_by(dx: F64, dy: F64)
+
 @Extern("__lin_web_win_match_media")
 fun host_win_match_media(ptr: *U8, len: I32) -> I32
 
@@ -503,6 +506,10 @@ fun implGetTitle() -> String {
 
 fun implInnerWidth() -> F64 {
 	host_win_inner_width()
+}
+
+fun implScrollBy(dx: F64, dy: F64) {
+	host_win_scroll_by(dx, dy)
 }
 
 fun implInnerHeight() -> F64 {

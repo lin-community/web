@@ -2,6 +2,130 @@
 
 import std.testing
 
+@Test
+fun TestDisposeTreeAndReattach(t: ^testing.Test) {
+	Reset()
+	let base = ActiveNodeCount()
+	let root = CreateElement("div")
+	let button = CreateElement("button")
+	let text = CreateText("Click")
+	AppendChild(button, text)
+	AppendChild(root, button)
+	AppendChild(DocumentBody(), root)
+	RemoveNode(root)
+	AppendChild(DocumentBody(), root)
+	t.Equal(GetText(root), "Click")
+	PreserveTree(button, true)
+	DisposeTree(root)
+	t.Equal(NodeKind(root), "invalid")
+	t.Assert(ParentNode(button) == .None)
+	t.Equal(GetText(button), "Click")
+	t.Equal(ActiveNodeCount(), base + 2)
+	PreserveTree(button, false)
+	DisposeTree(button)
+	DisposeTree(button)
+	t.Equal(ActiveNodeCount(), base)
+	t.Equal(NodeKind(text), "invalid")
+}
+
+struct FocusLog {
+	events: String = ""
+}
+
+@Test
+fun TestDetachReleasesFocusAndPointerCapture(t: ^testing.Test) {
+	Reset()
+	let body = DocumentBody()
+	let parent = CreateElement("div")
+	let button = CreateElement("button")
+	AppendChild(parent, button)
+	t.Assert(!SetPointerCapture(button, 11i32))
+	AppendChild(body, parent)
+	let log = box FocusLog{}
+	let enter = Listen(body, "focusin", (ev: Event) => {
+		t.Assert(ev.target == button)
+		log.events += ev.eventType
+	})
+	let leave = Listen(body, "focusout", (ev: Event) => {
+		log.events += ev.eventType
+	})
+	Focus(button)
+	Focus(button)
+	Blur(button)
+	t.Equal(log.events, "focusinfocusout")
+	Focus(button)
+	t.Assert(SetPointerCapture(button, 11i32))
+	t.Assert(SetPointerCapture(body, 12i32))
+	RemoveChild(body, parent)
+	AppendChild(body, parent)
+	t.Assert(ActiveElement() == body)
+	t.Assert(!HasPointerCapture(button, 11i32))
+	t.Assert(HasPointerCapture(body, 12i32))
+	t.Assert(SetPointerCapture(button, 11i32))
+	DisposeTree(parent)
+	t.Assert(!HasPointerCapture(button, 11i32))
+	ReleasePointerCapture(body, 12i32)
+	Unlisten(enter)
+	Unlisten(leave)
+}
+
+@Test
+fun TestPointerCaptureFocusAndNestedCancellation(t: ^testing.Test) {
+	Reset()
+	let body = DocumentBody()
+	let input = CreateElement("input")
+	AppendChild(body, input)
+	Focus(input)
+	t.Assert(ActiveElement() == input)
+	Blur(input)
+	t.Assert(ActiveElement() == body)
+
+	let count = box EventLog{
+		lastVal: ""
+		lastKey: ""
+		lastChecked: false
+		clickCount: 0
+		bubbledClicks: 0
+		submitCount: 0
+	}
+	let nested = Listen(input, "click", (_ev: Event) => { t.Assert(!DefaultPrevented()) })
+	let move = Listen(input, "pointermove", (ev: Event) => {
+		t.Assert(ev.target == input)
+		t.Equal(ev.pointerId, 7i32)
+		t.Equal(ev.pointerType, "pen")
+		PreventDefault()
+		DispatchClick(input)
+		t.Assert(DefaultPrevented())
+		count.clickCount += 1
+	})
+	t.Assert(SetPointerCapture(input, 7i32))
+	ReleasePointerCapture(body, 7i32)
+	t.Assert(HasPointerCapture(input, 7i32))
+	DispatchEvent(body, Event{
+		eventType: "pointermove"
+		target: body
+		value: ""
+		checked: false
+		key: ""
+		pointerId: 7i32
+		pointerType: "pen"
+	})
+	t.Equal(count.clickCount, 1)
+	t.Assert(!DefaultPrevented())
+	DispatchEvent(body, Event{
+		eventType: "pointercancel"
+		target: body
+		value: ""
+		checked: false
+		key: ""
+		pointerId: 7i32
+	})
+	t.Assert(!HasPointerCapture(input, 7i32))
+	Unlisten(nested)
+	Unlisten(move)
+	t.Equal(ActiveListenerCount(), 0)
+}
+
 struct EventLog {
 	lastVal: String
 	lastKey: String
@@ -215,11 +339,11 @@ fun TestDomInnerHtmlRectAndResizeObserver(t: ^testing.Test) {
 	let log = box ResizeLog{
 		count: 0
 		lastRect: Rect{
-		x: 0.0
-		y: 0.0
-		width: 0.0
-		height: 0.0
-	}
+			x: 0.0
+			y: 0.0
+			width: 0.0
+			height: 0.0
+		}
 	}
 	let obsId = ObserveResize(boxEl, (r: Rect) => {
 		log.count += 1

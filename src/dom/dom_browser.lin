@@ -46,6 +46,15 @@ fun host_dom_remove_child(parentId: I32, childId: I32)
 @Extern("__lin_web_dom_remove_node")
 fun host_dom_remove_node(nodeId: I32)
 
+@Extern("__lin_web_dom_dispose_tree")
+fun host_dom_dispose_tree(nodeId: I32)
+
+@Extern("__lin_web_dom_preserve_tree")
+fun host_dom_preserve_tree(nodeId: I32, preserve: I32)
+
+@Extern("__lin_web_dom_node_count")
+fun host_dom_node_count() -> I32
+
 @Extern("__lin_web_dom_clear_children")
 fun host_dom_clear_children(parentId: I32)
 
@@ -121,6 +130,27 @@ fun host_dom_focus(nodeId: I32)
 @Extern("__lin_web_dom_blur")
 fun host_dom_blur(nodeId: I32)
 
+@Extern("__lin_web_dom_active_element")
+fun host_dom_active_element() -> I32
+
+@Extern("__lin_web_dom_prevent_default")
+fun host_dom_prevent_default()
+
+@Extern("__lin_web_dom_default_prevented")
+fun host_dom_default_prevented() -> I32
+
+@Extern("__lin_web_dom_set_pointer_capture")
+fun host_dom_set_pointer_capture(nodeId: I32, pointerId: I32) -> I32
+
+@Extern("__lin_web_dom_has_pointer_capture")
+fun host_dom_has_pointer_capture(nodeId: I32, pointerId: I32) -> I32
+
+@Extern("__lin_web_dom_release_pointer_capture")
+fun host_dom_release_pointer_capture(nodeId: I32, pointerId: I32)
+
+@Extern("__lin_web_dom_animate_offset")
+fun host_dom_animate_offset(nodeId: I32, dx: F64, dy: F64, durationMs: I32)
+
 @Extern("__lin_web_dom_listen")
 fun host_dom_listen(nodeId: I32, tPtr: *U8, tLen: I32, listenerId: I32, preventDefault: I32, stopPropagation: I32)
 
@@ -138,6 +168,9 @@ fun host_dom_set_inner_html(nodeId: I32, ptr: *U8, len: I32)
 
 @Extern("__lin_web_dom_scroll_into_view")
 fun host_dom_scroll_into_view(nodeId: I32)
+
+@Extern("__lin_web_dom_scroll_to")
+fun host_dom_scroll_to(nodeId: I32, x: F64, y: F64)
 
 @Extern("__lin_web_dom_rect_fetch")
 fun host_dom_rect_fetch(nodeId: I32)
@@ -264,6 +297,7 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 	let clientY = host_dom_event_num(1i32)
 	let button = host_dom_event_int(0i32)
 	let mods = host_dom_event_int(1i32)
+	let flags = host_dom_event_int(3i32)
 	if let .Some(entry) = st.listeners.Get(listenerId) {
 		if entry.active {
 			let cb = entry.handler
@@ -280,6 +314,11 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 				shiftKey: mods & 2i32 != 0i32
 				altKey: mods & 4i32 != 0i32
 				metaKey: mods & 8i32 != 0i32
+				pointerId: host_dom_event_int(2i32)
+				pointerType: bridge.PullStringSlot(3i32, host_dom_event_int(4i32))
+				isPrimary: flags & 1i32 == 0i32
+				repeat: flags & 2i32 != 0i32
+				isComposing: flags & 4i32 != 0i32
 			})
 		}
 	}
@@ -353,6 +392,18 @@ fun implRemoveChild(parent: NodeId, child: NodeId) {
 
 fun implRemoveNode(node: NodeId) {
 	host_dom_remove_node(node.raw)
+}
+
+fun implDisposeTree(node: NodeId) {
+	host_dom_dispose_tree(node.raw)
+}
+
+fun implPreserveTree(node: NodeId, preserve: Bool) {
+	host_dom_preserve_tree(node.raw, if preserve { 1i32 } else { 0i32 })
+}
+
+fun implActiveNodeCount() -> I64 {
+	host_dom_node_count() as I64
 }
 
 fun implClearChildren(parent: NodeId) {
@@ -495,6 +546,34 @@ fun implBlur(node: NodeId) {
 	host_dom_blur(node.raw)
 }
 
+fun implActiveElement() -> NodeId {
+	NodeId{ raw: host_dom_active_element() }
+}
+
+fun implPreventDefault() {
+	host_dom_prevent_default()
+}
+
+fun implDefaultPrevented() -> Bool {
+	host_dom_default_prevented() != 0i32
+}
+
+fun implSetPointerCapture(node: NodeId, pointerId: I32) -> Bool {
+	host_dom_set_pointer_capture(node.raw, pointerId) != 0i32
+}
+
+fun implHasPointerCapture(node: NodeId, pointerId: I32) -> Bool {
+	host_dom_has_pointer_capture(node.raw, pointerId) != 0i32
+}
+
+fun implReleasePointerCapture(node: NodeId, pointerId: I32) {
+	host_dom_release_pointer_capture(node.raw, pointerId)
+}
+
+fun implAnimateOffset(node: NodeId, dx: F64, dy: F64, durationMs: I32) {
+	host_dom_animate_offset(node.raw, dx, dy, durationMs)
+}
+
 fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
 	if !node.IsValid() { return EventId.Invalid() }
 	let st = EnsureBrowserDom()
@@ -566,6 +645,10 @@ fun implSetInnerHtml(node: NodeId, html: String) {
 
 fun implScrollIntoView(node: NodeId) {
 	host_dom_scroll_into_view(node.raw)
+}
+
+fun implScrollTo(node: NodeId, x: F64, y: F64) {
+	host_dom_scroll_to(node.raw, x, y)
 }
 
 fun implGetBoundingRect(node: NodeId) -> Rect {

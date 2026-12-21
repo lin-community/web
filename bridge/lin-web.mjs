@@ -44,6 +44,7 @@ export function createWebBridge(options = {}) {
   const nodes = new Map()
   /** @type {WeakMap<Node, number>} */
   const nodeToId = new WeakMap()
+  const preserved = new WeakSet()
 
   /** @type {Map<number, { node: EventTarget, eventType: string, fn: EventListener }>} */
   const listeners = new Map()
@@ -57,6 +58,8 @@ export function createWebBridge(options = {}) {
   let stagedEventNums = [0, 0]
   /** @type {number[]} */
   let stagedEventInts = [0, 0]
+  let currentEvent = null
+  const offsetAnimations = new WeakMap()
   /** @type {Map<number, any>} */
   const timers = new Map()
   /** @type {Map<number, number>} */
@@ -222,6 +225,35 @@ export function createWebBridge(options = {}) {
     __lin_web_dom_remove_node(nodeId) {
       const n = getNode(nodeId)
       if (n && n.parentNode) n.parentNode.removeChild(n)
+    },
+
+    __lin_web_dom_preserve_tree(nodeId, preserve) {
+      const n = getNode(nodeId)
+      if (!n) return
+      if (preserve) preserved.add(n)
+      else preserved.delete(n)
+    },
+
+    __lin_web_dom_dispose_tree(nodeId) {
+      const root = getNode(nodeId)
+      if (!root || root === doc?.body || root === doc?.head || root === doc?.documentElement) return
+      root.parentNode?.removeChild(root)
+      const stack = [root]
+      while (stack.length) {
+        const n = stack.pop()
+        if (preserved.has(n)) {
+          n.parentNode?.removeChild(n)
+          continue
+        }
+        for (const child of n.childNodes) stack.push(child)
+        offsetAnimations.get(n)?.cancel()
+        nodes.delete(nodeToId.get(n))
+        nodeToId.delete(n)
+      }
+    },
+
+    __lin_web_dom_node_count() {
+      return nodes.size
     },
 
     __lin_web_dom_clear_children(parentId) {
@@ -391,6 +423,51 @@ export function createWebBridge(options = {}) {
       return stagedEventNums[Number(idx)] ?? 0
     },
 
+    __lin_web_dom_active_element() {
+      return internNode(doc?.activeElement ?? getBody())
+    },
+
+    __lin_web_dom_prevent_default() {
+      currentEvent?.preventDefault()
+    },
+
+    __lin_web_dom_default_prevented() {
+      return currentEvent?.defaultPrevented ? 1 : 0
+    },
+
+    __lin_web_dom_set_pointer_capture(nodeId, pointerId) {
+      const node = getNode(nodeId)
+      if (!node?.setPointerCapture) return 0
+      try {
+        node.setPointerCapture(pointerId)
+        return node.hasPointerCapture(pointerId) ? 1 : 0
+      } catch (err) {
+        // The pointer may already be inactive or the node disconnected.
+        if (err.name === 'NotFoundError' || err.name === 'InvalidStateError') return 0
+        throw err
+      }
+    },
+
+    __lin_web_dom_has_pointer_capture(nodeId, pointerId) {
+      return getNode(nodeId)?.hasPointerCapture?.(pointerId) ? 1 : 0
+    },
+
+    __lin_web_dom_release_pointer_capture(nodeId, pointerId) {
+      const node = getNode(nodeId)
+      if (node?.hasPointerCapture?.(pointerId)) node.releasePointerCapture(pointerId)
+    },
+
+    __lin_web_dom_animate_offset(nodeId, dx, dy, duration) {
+      const node = getNode(nodeId)
+      if (!node?.animate) return
+      offsetAnimations.get(node)?.cancel()
+      if (duration <= 0 || (!dx && !dy) || win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+      const anim = node.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], {
+        duration, easing: 'cubic-bezier(.2,.75,.25,1)'
+      })
+      offsetAnimations.set(node, anim)
+    },
+
     __lin_web_dom_event_int(idx) {
       return stagedEventInts[Number(idx)] ?? 0
     },
@@ -420,11 +497,18 @@ export function createWebBridge(options = {}) {
           typeof e.clientY === 'number' ? e.clientY : 0
         ]
         const mods = (e.ctrlKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0)
-        stagedEventInts = [typeof e.button === 'number' ? e.button : 0, mods]
+        const flags = (e.isPrimary === false ? 1 : 0) | (e.repeat ? 2 : 0) | (e.isComposing ? 4 : 0)
+        stagedEventInts = [e.button ?? 0, mods, e.pointerId ?? 0, flags, stageStr(3, e.pointerType ?? '')]
         const valLen = stageStr(0, valStr)
         const keyLen = stageStr(1, keyStr)
         const typeLen = stageStr(2, e.type || eventType)
-        mod.__lin_web_dispatch_event(lid, targetId, checked, valLen, keyLen, typeLen)
+        const outer = currentEvent
+        currentEvent = e
+        try {
+          mod.__lin_web_dispatch_event(lid, targetId, checked, valLen, keyLen, typeLen)
+        } finally {
+          currentEvent = outer
+        }
       }
       listeners.set(lid, { node, eventType, fn })
       node.addEventListener(eventType, fn)
@@ -462,6 +546,10 @@ export function createWebBridge(options = {}) {
     __lin_web_dom_scroll_into_view(nodeId) {
       const n = getNode(nodeId)
       if (n && typeof n.scrollIntoView === 'function') n.scrollIntoView()
+    },
+
+    __lin_web_dom_scroll_to(nodeId, left, top) {
+      getNode(nodeId)?.scrollTo?.({ left, top, behavior: 'instant' })
     },
 
     __lin_web_dom_rect_fetch(nodeId) {
@@ -584,7 +672,7 @@ export function createWebBridge(options = {}) {
     __lin_web_win_raf(rafId) {
       const rid = Number(rafId)
       const req = win.requestAnimationFrame ?? ((cb) => setTimeout(() => cb(performance.now()), 16))
-      const handle = req((ts) => {
+      const handle = req.call(win, (ts) => {
         rafs.delete(rid)
         if (mod && typeof mod.__lin_web_dispatch_raf === 'function') {
           mod.__lin_web_dispatch_raf(rid, ts)
@@ -598,9 +686,13 @@ export function createWebBridge(options = {}) {
       const handle = rafs.get(rid)
       if (handle !== undefined) {
         const cancel = win.cancelAnimationFrame ?? clearTimeout
-        cancel(handle)
+        cancel.call(win, handle)
         rafs.delete(rid)
       }
+    },
+
+    __lin_web_win_scroll_by(dx, dy) {
+      win.scrollBy?.({ left: dx, top: dy, behavior: 'instant' })
     },
 
     __lin_web_win_get_href() {

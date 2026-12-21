@@ -13,6 +13,7 @@ enum HeadlessKind {
 
 struct DomNode {
 	id: I32
+	preserved: Bool = false
 	kind: HeadlessKind
 	tag: String
 	text: String
@@ -63,6 +64,10 @@ struct DomState {
 	nextInterId: I32
 	bodyId: I32
 	headId: I32
+	activeElement: I32 = 1i32
+	captures: Map[I32, NodeId]
+	dispatching: Bool = false
+	canceled: Bool = false
 	nodes: Map[I32, ^DomNode]
 	listeners: Map[I32, ^ListenerEntry]
 	activeListenerCount: I64
@@ -85,6 +90,7 @@ fun EnsureDom() -> ^DomState {
 		nextInterId: 1i32
 		bodyId: 1i32
 		headId: 2i32
+		captures: Map[I32, NodeId].New()
 		nodes: Map[I32, ^DomNode].New()
 		listeners: Map[I32, ^ListenerEntry].New()
 		activeListenerCount: 0
@@ -112,11 +118,11 @@ fun EnsureDom() -> ^DomState {
 		rawInnerHtml: ""
 		hasRawInnerHtml: false
 		rect: Rect{
-		x: 0.0
-		y: 0.0
-		width: 0.0
-		height: 0.0
-	}
+			x: 0.0
+			y: 0.0
+			width: 0.0
+			height: 0.0
+		}
 	}
 	let head = box DomNode{
 		id: 2i32
@@ -137,11 +143,11 @@ fun EnsureDom() -> ^DomState {
 		rawInnerHtml: ""
 		hasRawInnerHtml: false
 		rect: Rect{
-		x: 0.0
-		y: 0.0
-		width: 0.0
-		height: 0.0
-	}
+			x: 0.0
+			y: 0.0
+			width: 0.0
+			height: 0.0
+		}
 	}
 	st.nodes.Set(1i32, body)
 	st.nodes.Set(2i32, head)
@@ -176,11 +182,11 @@ fun AllocNode(st: ^DomState, kind: HeadlessKind, tag: String, text: String) -> N
 		rawInnerHtml: ""
 		hasRawInnerHtml: false
 		rect: Rect{
-		x: 0.0
-		y: 0.0
-		width: 0.0
-		height: 0.0
-	}
+			x: 0.0
+			y: 0.0
+			width: 0.0
+			height: 0.0
+		}
 	}
 	st.nodes.Set(id, node)
 	NodeId{ raw: id }
@@ -277,12 +283,45 @@ fun ListInsertI32(var list: List[I32], pos: I64, val: I32) {
 	}
 }
 
+fun IsInBody(st: ^DomState, id: I32) -> Bool {
+	var cur = id
+	for cur > 0i32 {
+		if cur == st.bodyId { return true }
+		if let .Some(node) = st.nodes.Get(cur) {
+			cur = node.parent
+		} else {
+			return false
+		}
+	}
+	false
+}
+
+// Removing a parent also disconnects its focused or captured descendants.
+// Reattaching the same node does not restore either browser state.
+fun ReleaseDetachedInputs(st: ^DomState) {
+	if !IsInBody(st, st.activeElement) {
+		st.activeElement = st.bodyId
+	}
+	if st.captures.Len() == 0 { return }
+	let ids = st.captures.Keys()
+	for i in 0..ids.Len() {
+		if let .Some(id) = ids.Get(i) {
+			if let .Some(target) = st.captures.Get(id) {
+				if !IsInBody(st, target.raw) {
+					_ = st.captures.Delete(id)
+				}
+			}
+		}
+	}
+}
+
 fun DetachFromParent(st: ^DomState, childNode: ^DomNode) {
 	if childNode.parent > 0i32 {
 		if let .Some(oldParent) = st.nodes.Get(childNode.parent) {
 			_ = ListRemoveI32(var oldParent.children, childNode.id)
 		}
 		childNode.parent = 0i32
+		ReleaseDetachedInputs(st)
 	}
 }
 
@@ -419,8 +458,7 @@ fun implRemoveChild(parent: NodeId, child: NodeId) {
 		.None => return
 	}
 	if childNode.parent == parentNode.id {
-		_ = ListRemoveI32(var parentNode.children, childNode.id)
-		childNode.parent = 0i32
+		DetachFromParent(st, childNode)
 	}
 }
 
@@ -428,6 +466,39 @@ fun implRemoveNode(node: NodeId) {
 	let st = EnsureDom()
 	if let .Some(n) = GetNode(st, node) {
 		DetachFromParent(st, n)
+	}
+}
+
+fun implActiveNodeCount() -> I64 {
+	EnsureDom().nodes.Len()
+}
+
+fun implPreserveTree(node: NodeId, preserve: Bool) {
+	if let .Some(n) = GetNode(EnsureDom(), node) {
+		n.preserved = preserve
+	}
+}
+
+fun implDisposeTree(node: NodeId) {
+	let st = EnsureDom()
+	if node.raw == st.bodyId || node.raw == st.headId { return }
+	implRemoveNode(node)
+	var stack = List[I32].New()
+	stack.Push(node.raw)
+	for stack.Len() > 0 {
+		let id = stack.Pop()
+		if let .Some(n) = st.nodes.Get(id) {
+			if n.preserved {
+				n.parent = 0i32
+				continue
+			}
+			for i in 0..n.children.Len() {
+				if let .Some(child) = n.children.Get(i) {
+					stack.Push(child)
+				}
+			}
+			_ = st.nodes.Delete(id)
+		}
 	}
 }
 
@@ -444,6 +515,7 @@ fun implClearChildren(parent: NodeId) {
 			}
 		}
 		p.children.Clear()
+		ReleaseDetachedInputs(st)
 	}
 }
 
@@ -757,10 +829,74 @@ fun implGetDisabled(node: NodeId) -> Bool {
 	false
 }
 
-fun implFocus(_node: NodeId) {
+fun DispatchFocus(node: NodeId, name: String) {
+	implDispatchEvent(node, Event{
+		eventType: name
+		target: node
+		value: implGetValue(node)
+		checked: implGetChecked(node)
+		key: ""
+	})
 }
 
-fun implBlur(_node: NodeId) {
+fun implFocus(node: NodeId) {
+	let st = EnsureDom()
+	if st.activeElement == node.raw || !IsInBody(st, node.raw) || implGetDisabled(node) {
+		return
+	}
+	if st.activeElement != st.bodyId {
+		implBlur(NodeId{ raw: st.activeElement })
+		if st.activeElement != st.bodyId || !IsInBody(st, node.raw) { return }
+	}
+	st.activeElement = node.raw
+	DispatchFocus(node, "focus")
+	if st.activeElement == node.raw {
+		DispatchFocus(node, "focusin")
+	}
+}
+
+fun implBlur(node: NodeId) {
+	let st = EnsureDom()
+	if st.activeElement == node.raw && node.raw != st.bodyId {
+		st.activeElement = st.bodyId
+		DispatchFocus(node, "blur")
+		DispatchFocus(node, "focusout")
+	}
+}
+
+fun implActiveElement() -> NodeId {
+	NodeId{ raw: EnsureDom().activeElement }
+}
+
+fun implPreventDefault() {
+	let st = EnsureDom()
+	if st.dispatching {
+		st.canceled = true
+	}
+}
+
+fun implDefaultPrevented() -> Bool {
+	EnsureDom().canceled
+}
+
+fun implSetPointerCapture(node: NodeId, pointerId: I32) -> Bool {
+	let st = EnsureDom()
+	if !IsInBody(st, node.raw) { return false }
+	st.captures.Set(pointerId, node)
+	true
+}
+
+fun implHasPointerCapture(node: NodeId, pointerId: I32) -> Bool {
+	EnsureDom().captures.Get(pointerId) == .Some(node)
+}
+
+fun implReleasePointerCapture(node: NodeId, pointerId: I32) {
+	if implHasPointerCapture(node, pointerId) {
+		_ = EnsureDom().captures.Delete(pointerId)
+	}
+}
+
+fun implAnimateOffset(_node: NodeId, _dx: F64, _dy: F64, _durationMs: I32) {
 }
 
 fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
@@ -814,13 +950,34 @@ fun implNodeListenerCount(node: NodeId) -> I64 {
 }
 
 fun ShouldBubble(eventType: String) -> Bool {
+	if eventType == "focusin" || eventType == "focusout" { return true }
+	if eventType == "pointerdown" || eventType == "pointermove" || eventType == "pointerup" || eventType == "pointercancel" || eventType == "lostpointercapture" {
+		return true
+	}
 	eventType == "click" || eventType == "dblclick" || eventType == "input" || eventType == "change" || eventType == "keydown" || eventType == "keyup" || eventType == "submit" || eventType == "mousedown" || eventType == "mouseup"
 }
 
 fun implDispatchEvent(node: NodeId, event: Event) {
 	let st = EnsureDom()
 	if !node.IsValid() { return }
+	let outerDispatch = st.dispatching
+	let outerCanceled = st.canceled
+	st.dispatching = true
+	st.canceled = false
+	var payload = event
 	var cur = node.raw
+	let finish = event.eventType == "pointerup" || event.eventType == "pointercancel"
+	if finish || event.eventType == "pointermove" {
+		payload.target = st.captures.Get(event.pointerId) ?? node
+		cur = payload.target.raw
+	}
+	defer {
+		if finish {
+			_ = st.captures.Delete(event.pointerId)
+		}
+		st.canceled = outerCanceled
+		st.dispatching = outerDispatch
+	}
 	let bubbles = ShouldBubble(event.eventType)
 	for cur > 0i32 {
 		// Snapshot matching listener IDs for `cur` so mutation during dispatch is safe.
@@ -844,8 +1001,11 @@ fun implDispatchEvent(node: NodeId, event: Event) {
 						if entry.stopPropagation {
 							stopped = true
 						}
+						if entry.preventDefault {
+							st.canceled = true
+						}
 						let cb = entry.handler
-						cb(event)
+						cb(payload)
 					}
 				}
 			}
@@ -1074,6 +1234,9 @@ fun implSetInnerHtml(node: NodeId, html: String) {
 }
 
 fun implScrollIntoView(_node: NodeId) {
+}
+
+fun implScrollTo(_node: NodeId, _x: F64, _y: F64) {
 }
 
 fun implGetBoundingRect(node: NodeId) -> Rect {
