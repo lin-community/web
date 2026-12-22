@@ -96,13 +96,13 @@ pub fun ParseQuery(query: String) -> Map[String, String] {
 	for i in 0..pairs.Len() {
 		if let .Some(pair) = pairs.Get(i) {
 			if pair == "" { continue }
-			let eq = pair.IndexOf("=")
-			if eq < 0 {
-				out.Set(DecodeQueryPart(pair), "")
-			} else {
-				let k = DecodeQueryPart(pair.Slice(0, eq))
-				let v = DecodeQueryPart(pair.Slice(eq + 1, pair.Len()))
-				out.Set(k, v)
+			match pair.IndexOf("=") {
+				.None => out.Set(DecodeQueryPart(pair), "")
+				.Some(eq) => {
+					let k = DecodeQueryPart(pair.Slice(0, eq))
+					let v = DecodeQueryPart(pair.Slice(eq + 1, pair.Len()))
+					out.Set(k, v)
+				}
 			}
 		}
 	}
@@ -131,7 +131,8 @@ pub fun BuildQuery(params: Map[String, String]) -> String {
 
 /// Splits a raw path/URL suffix (e.g. `"/users?page=2&sort=asc"`) into `path` and `query`.
 pub fun SplitPathAndQuery(raw: String) -> UrlParts {
-	let qIdx = raw.IndexOf("?")
-	if qIdx < 0 { return UrlParts{ path: raw; query: "" } }
-	UrlParts{ path: raw.Slice(0, qIdx); query: raw.Slice(qIdx + 1, raw.Len()) }
+	match raw.IndexOf("?") {
+		.None => UrlParts{ path: raw; query: "" }
+		.Some(qIdx) => UrlParts{ path: raw.Slice(0, qIdx); query: raw.Slice(qIdx + 1, raw.Len()) }
+	}
 }

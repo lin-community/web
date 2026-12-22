@@ -2,6 +2,7 @@
 @file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
 @file:Unsafe
 
+import std.alloc
 import std.ffi
 
 @Extern("__lin_web_copy_staged")
@@ -15,10 +16,9 @@ pub fun PullString(len: I32) -> String {
 /// Pulls UTF-8 bytes staged by the JS host in `slot` into a GC-managed Lin `String`.
 pub fun PullStringSlot(slot: I32, len: I32) -> String {
 	if len <= 0i32 { return "" }
-	let raw = ffi.AllocBytes(len as I64)
-	let ptr = raw as *U8
+	let ptr = alloc.Alloc[U8](len as I64)
 	host_copy_staged(slot, ptr, len)
 	let s = ffi.StringFromBytes(ptr, len as I64)
-	ffi.Free(raw)
+	alloc.Free(ptr)
 	s
 }

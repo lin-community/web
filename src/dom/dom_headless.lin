@@ -391,7 +391,7 @@ fun implGetElementById(id: String) -> ?NodeId {
 
 fun implCreateElement(tag: String) -> NodeId {
 	let st = EnsureDom()
-	AllocNode(st, .Element, tag.ToLower(), "")
+	AllocNode(st, .Element, tag.ToAsciiLower(), "")
 }
 
 fun implCreateText(text: String) -> NodeId {
@@ -486,7 +486,10 @@ fun implDisposeTree(node: NodeId) {
 	var stack = List[I32].New()
 	stack.Push(node.raw)
 	for stack.Len() > 0 {
-		let id = stack.Pop()
+		let id = match stack.Pop() {
+			.Some(v) => v
+			.None => break
+		}
 		if let .Some(n) = st.nodes.Get(id) {
 			if n.preserved {
 				n.parent = 0i32
@@ -1061,7 +1064,7 @@ fun EscapeHtmlAttr(s: String, var sb: StringBuilder) {
 }
 
 fun EscapeRawText(s: String, closingTag: String, var sb: StringBuilder) {
-	let lower = s.ToLower()
+	let lower = s.ToAsciiLower()
 	let needle = "</" + closingTag
 	let n = s.Len()
 	let m = needle.Len()
@@ -1394,9 +1397,9 @@ fun implNodeKind(node: NodeId) -> String {
 }
 
 fun MatchesAttrPart(n: ^DomNode, attrExpr: String) -> Bool {
-	let eqIdx = attrExpr.IndexOf("=")
-	if eqIdx < 0 {
-		return n.attrs.Has(attrExpr) || attrExpr == "checked" && n.checked || attrExpr == "disabled" && n.disabled
+	let eqIdx = match attrExpr.IndexOf("=") {
+		.Some(idx) => idx
+		.None => return n.attrs.Has(attrExpr) || attrExpr == "checked" && n.checked || attrExpr == "disabled" && n.disabled
 	}
 	let name = attrExpr.Slice(0, eqIdx).Trim()
 	var val = attrExpr.Slice(eqIdx + 1, attrExpr.Len()).Trim()
@@ -1433,20 +1436,22 @@ fun MatchesSimpleSelector(n: ^DomNode, sel: String) -> Bool {
 	if s.StartsWith(".") {
 		return ListContainsString(n.classes, s.Slice(1, s.Len()))
 	}
-	let bracketIdx = s.IndexOf("[")
-	if bracketIdx >= 0 && s.EndsWith("]") {
-		let prefix = s.Slice(0, bracketIdx)
-		let attrExpr = s.Slice(bracketIdx + 1, s.Len() - 1)
-		if prefix != "" && !MatchesSimpleSelector(n, prefix) { return false }
-		return MatchesAttrPart(n, attrExpr)
+	if let .Some(bracketIdx) = s.IndexOf("[") {
+		if s.EndsWith("]") {
+			let prefix = s.Slice(0, bracketIdx)
+			let attrExpr = s.Slice(bracketIdx + 1, s.Len() - 1)
+			if prefix != "" && !MatchesSimpleSelector(n, prefix) { return false }
+			return MatchesAttrPart(n, attrExpr)
+		}
 	}
-	let dotIdx = s.IndexOf(".")
-	if dotIdx > 0 {
-		let tagPart = s.Slice(0, dotIdx).ToLower()
-		let classPart = s.Slice(dotIdx + 1, s.Len())
-		return n.tag == tagPart && ListContainsString(n.classes, classPart)
+	if let .Some(dotIdx) = s.IndexOf(".") {
+		if dotIdx > 0 {
+			let tagPart = s.Slice(0, dotIdx).ToAsciiLower()
+			let classPart = s.Slice(dotIdx + 1, s.Len())
+			return n.tag == tagPart && ListContainsString(n.classes, classPart)
+		}
 	}
-	n.tag == s.ToLower()
+	n.tag == s.ToAsciiLower()
 }
 
 fun CollectQuery(st: ^DomState, n: ^DomNode, sel: String, var out: List[NodeId]) {
