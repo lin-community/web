@@ -1,0 +1,78 @@
+//! Benchmarks for `web.dom` headless DOM construction, reordering, and SSR HTML serialization.
+
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+fun BuildBenchDomTree(rows: I64) -> NodeId {
+	Reset()
+	let list = CreateElement("ul")
+	SetAttr(list, "class", "bench-list items")
+	var i: I64 = 0
+	for i < rows {
+		let li = CreateElement("li")
+		SetAttr(li, "class", "row")
+		SetAttr(li, "data-idx", i.ToString())
+		let span = CreateElement("span")
+		let txt = CreateText("Item #" + i.ToString() + " — plain text payload")
+		AppendChild(span, txt)
+		AppendChild(li, span)
+		AppendChild(list, li)
+		i += 1
+	}
+	AppendChild(DocumentBody(), list)
+	list
+}
+
+@Bench
+fun BenchDomBuildAndSsr200(b: ^testing.Bench) {
+	b.Iter { =>
+		let root = BuildBenchDomTree(200)
+		let html = ToHtml(root)
+		b.Keep(html.Len())
+	}
+}
+
+@Bench
+fun BenchDomSsrSerialize500(b: ^testing.Bench) {
+	let root = BuildBenchDomTree(500)
+	b.Iter { =>
+		let html = ToHtml(root)
+		b.Keep(html.Len())
+	}
+}
+
+@Bench
+fun BenchDomSsrEscapeHeavy(b: ^testing.Bench) {
+	Reset()
+	let div = CreateElement("div")
+	let payload = #"<script>alert("x") & 'y'</script> normal text repeated 1234567890"#
+	var i: I64 = 0
+	for i < 100 {
+		let p = CreateElement("p")
+		SetAttr(p, "title", payload)
+		AppendChild(p, CreateText(payload))
+		AppendChild(div, p)
+		i += 1
+	}
+	b.Iter { =>
+		let html = ToHtml(div)
+		b.Keep(html.Len())
+	}
+}
+
+@Bench
+fun BenchDomReorderChildren200(b: ^testing.Bench) {
+	let root = BuildBenchDomTree(200)
+	let kids = Children(root)
+	b.Iter { =>
+		var i: I64 = 0
+		for i < 20 {
+			let last = kids[199 - i]
+			let first = kids[0]
+			InsertBefore(root, last, first)
+			i += 1
+		}
+		b.Keep(Children(root).Len())
+	}
+}

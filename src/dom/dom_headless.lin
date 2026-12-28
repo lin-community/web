@@ -198,30 +198,20 @@ fun ListRemoveI32(var list: List[I32], target: I32) -> Bool {
 	let n = list.Len()
 	var idx = -1
 	for i in 0..n {
-		if let .Some(v) = list.Get(i) {
-			if v == target {
-				idx = i
-				break
-			}
+		if list[i] == target {
+			idx = i
+			break
 		}
 	}
 	if idx < 0 {
 		return false
 	}
-	var next = List[I32].New()
-	for i in 0..n {
-		if i != idx {
-			if let .Some(v) = list.Get(i) {
-				next.Push(v)
-			}
-		}
+	var i = idx
+	for i + 1 < n {
+		list[i] = list[i + 1]
+		i += 1
 	}
-	list.Clear()
-	for i in 0..next.Len() {
-		if let .Some(v) = next.Get(i) {
-			list.Push(v)
-		}
-	}
+	_ = list.Pop()
 	true
 }
 
@@ -229,39 +219,27 @@ fun ListRemoveString(var list: List[String], target: String) -> Bool {
 	let n = list.Len()
 	var idx = -1
 	for i in 0..n {
-		if let .Some(v) = list.Get(i) {
-			if v == target {
-				idx = i
-				break
-			}
+		if list[i] == target {
+			idx = i
+			break
 		}
 	}
 	if idx < 0 {
 		return false
 	}
-	var next = List[String].New()
-	for i in 0..n {
-		if i != idx {
-			if let .Some(v) = list.Get(i) {
-				next.Push(v)
-			}
-		}
+	var i = idx
+	for i + 1 < n {
+		list[i] = list[i + 1]
+		i += 1
 	}
-	list.Clear()
-	for i in 0..next.Len() {
-		if let .Some(v) = next.Get(i) {
-			list.Push(v)
-		}
-	}
+	_ = list.Pop()
 	true
 }
 
 fun ListContainsString(list: List[String], target: String) -> Bool {
 	for i in 0..list.Len() {
-		if let .Some(v) = list.Get(i) {
-			if v == target {
-				return true
-			}
+		if list[i] == target {
+			return true
 		}
 	}
 	false
@@ -269,26 +247,17 @@ fun ListContainsString(list: List[String], target: String) -> Bool {
 
 fun ListInsertI32(var list: List[I32], pos: I64, val: I32) {
 	let n = list.Len()
-	var next = List[I32].New()
-	var inserted = false
-	for i in 0..n {
-		if i == pos {
-			next.Push(val)
-			inserted = true
-		}
-		if let .Some(v) = list.Get(i) {
-			next.Push(v)
-		}
+	if pos >= n || pos < 0 {
+		list.Push(val)
+		return
 	}
-	if !inserted {
-		next.Push(val)
+	list.Push(list[n - 1])
+	var i = n - 1
+	for i > pos {
+		list[i] = list[i - 1]
+		i -= 1
 	}
-	list.Clear()
-	for i in 0..next.Len() {
-		if let .Some(v) = next.Get(i) {
-			list.Push(v)
-		}
-	}
+	list[pos] = val
 }
 
 fun IsInBody(st: ^DomState, id: I32) -> Bool {
@@ -659,14 +628,19 @@ fun implGetText(node: NodeId) -> String {
 }
 
 fun JoinClasses(classes: List[String]) -> String {
-	var sb = StringBuilder.New()
-	for i in 0..classes.Len() {
-		if let .Some(c) = classes.Get(i) {
-			if i > 0 {
-				sb.Append(" ")
-			}
-			sb.Append(c)
+	let n = classes.Len()
+	if n == 0 {
+		return ""
+	}
+	if n == 1 {
+		return classes[0]
+	}
+	var sb = StringBuilder.WithCapacity(n * 12)
+	for i in 0..n {
+		if i > 0 {
+			sb.Append(" ")
 		}
+		sb.Append(classes[i])
 	}
 	sb.Build()
 }
@@ -1035,6 +1009,9 @@ fun implDispatchEvent(node: NodeId, event: Event) {
 		st.canceled = outerCanceled
 		st.dispatching = outerDispatch
 	}
+	if st.activeListenerCount == 0 {
+		return
+	}
 	let bubbles = ShouldBubble(event.eventType)
 	for cur > 0i32 {
 		// Snapshot matching listener IDs for `cur` so mutation during dispatch is safe.
@@ -1079,64 +1056,97 @@ fun implDispatchEvent(node: NodeId, event: Event) {
 	}
 }
 
-fun EscapeHtmlText(s: String, var sb: StringBuilder) {
+fun EscapeHtmlChunked(s: String, var sb: StringBuilder) {
 	let n = s.Len()
-	for i in 0..n {
-		let b = s.ByteAt(i)
+	if n == 0 {
+		return
+	}
+	let bs = s.Bytes()
+	var segStart: I64 = 0
+	var i: I64 = 0
+	for i < n {
+		let b = bs[i]
 		if b == 38u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
 			sb.Append("&amp;")
+			segStart = i + 1
 		} else if b == 60u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
 			sb.Append("&lt;")
+			segStart = i + 1
 		} else if b == 62u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
 			sb.Append("&gt;")
+			segStart = i + 1
 		} else if b == 34u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
 			sb.Append("&quot;")
+			segStart = i + 1
 		} else if b == 39u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
 			sb.Append("&#39;")
-		} else {
-			sb.AppendByte(b)
+			segStart = i + 1
 		}
+		i += 1
+	}
+	if segStart == 0 {
+		sb.Append(s)
+	} else if segStart < n {
+		sb.Append(s.Slice(segStart, n))
 	}
 }
 
+fun EscapeHtmlText(s: String, var sb: StringBuilder) {
+	EscapeHtmlChunked(s, var sb)
+}
+
 fun EscapeHtmlAttr(s: String, var sb: StringBuilder) {
-	let n = s.Len()
-	for i in 0..n {
-		let b = s.ByteAt(i)
-		if b == 38u8 {
-			sb.Append("&amp;")
-		} else if b == 34u8 {
-			sb.Append("&quot;")
-		} else if b == 39u8 {
-			sb.Append("&#39;")
-		} else if b == 60u8 {
-			sb.Append("&lt;")
-		} else if b == 62u8 {
-			sb.Append("&gt;")
-		} else {
-			sb.AppendByte(b)
-		}
-	}
+	EscapeHtmlChunked(s, var sb)
 }
 
 fun EscapeRawText(s: String, closingTag: String, var sb: StringBuilder) {
 	let lower = s.ToAsciiLower()
 	let needle = "</" + closingTag
+	if lower.IndexOf(needle) == .None {
+		sb.Append(s)
+		return
+	}
 	let n = s.Len()
 	let m = needle.Len()
 	var i = 0
+	var segStart = 0
 	for i < n {
-		if i + m <= n && lower.Slice(i, i + m) == needle {
+		if n - i >= m && lower.Slice(i, i + m) == needle {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
 			sb.Append("<\\/")
 			i += 2
+			segStart = i
 		} else {
-			sb.AppendByte(s.ByteAt(i))
 			i += 1
 		}
+	}
+	if segStart < n {
+		sb.Append(s.Slice(segStart, n))
 	}
 }
 
 fun EscapeCommentText(s: String, var sb: StringBuilder) {
+	if s.IndexOf("-->") == .None {
+		sb.Append(s)
+		return
+	}
 	sb.Append(s.Replace("-->", "--&gt;"))
 }
 
@@ -1259,7 +1269,7 @@ fun implToHtml(node: NodeId) -> String {
 		.Some(v) => v
 		.None => return ""
 	}
-	var sb = StringBuilder.New()
+	var sb = StringBuilder.WithCapacity(256)
 	SerializeNode(st, n, var sb)
 	sb.Build()
 }
@@ -1273,7 +1283,7 @@ fun implInnerHtml(node: NodeId) -> String {
 	if n.hasRawInnerHtml && n.children.Len() == 0 {
 		return n.rawInnerHtml
 	}
-	var sb = StringBuilder.New()
+	var sb = StringBuilder.WithCapacity(256)
 	for i in 0..n.children.Len() {
 		if let .Some(cid) = n.children.Get(i) {
 			if let .Some(c) = st.nodes.Get(cid) {
