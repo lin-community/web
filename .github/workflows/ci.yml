@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  LIN_VERSION: "0.21.0"
+  LIN_VERSION: "stable"
 
 jobs:
   check:
@@ -35,7 +35,7 @@ jobs:
         shell: pwsh
         run: |
           $env:LIN_NO_MODIFY_PATH = "1"
-          $env:LIN_VERSION = "0.21.0"
+          $env:LIN_VERSION = "stable"
           irm https://linlang-dev.github.io/lin/install.ps1 | iex
           "$HOME\.lin\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
