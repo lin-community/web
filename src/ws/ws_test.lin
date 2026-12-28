@@ -27,9 +27,9 @@ fun TestWebSocketMockLifecycle(t: ^testing.Test) {
 	t.Equal(ActiveSocketCount(), 1)
 	t.Equal(ReadyState(ws), WS_CONNECTING)
 
-	OnOpen(ws, () => {
+	OnOpen(ws) { =>
 		log.opened += 1
-	})
+	}
 	OnMessage(ws, (msg: String) => {
 		log.lastMsg = msg
 		log.msgCount += 1

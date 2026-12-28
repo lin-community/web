@@ -1,5 +1,5 @@
 //! Native headless DOM & SSR backend (pure Lin in-memory DOM tree).
-@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:When(!(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)))
 @file:Unsafe
 
 import std.strings
@@ -156,7 +156,9 @@ fun EnsureDom() -> ^DomState {
 }
 
 fun GetNode(st: ^DomState, id: NodeId) -> ?^DomNode {
-	if id.raw <= 0i32 { return .None }
+	if id.raw <= 0i32 {
+		return .None
+	}
 	st.nodes.Get(id.raw)
 }
 
@@ -203,7 +205,9 @@ fun ListRemoveI32(var list: List[I32], target: I32) -> Bool {
 			}
 		}
 	}
-	if idx < 0 { return false }
+	if idx < 0 {
+		return false
+	}
 	var next = List[I32].New()
 	for i in 0..n {
 		if i != idx {
@@ -232,7 +236,9 @@ fun ListRemoveString(var list: List[String], target: String) -> Bool {
 			}
 		}
 	}
-	if idx < 0 { return false }
+	if idx < 0 {
+		return false
+	}
 	var next = List[String].New()
 	for i in 0..n {
 		if i != idx {
@@ -253,7 +259,9 @@ fun ListRemoveString(var list: List[String], target: String) -> Bool {
 fun ListContainsString(list: List[String], target: String) -> Bool {
 	for i in 0..list.Len() {
 		if let .Some(v) = list.Get(i) {
-			if v == target { return true }
+			if v == target {
+				return true
+			}
 		}
 	}
 	false
@@ -286,7 +294,9 @@ fun ListInsertI32(var list: List[I32], pos: I64, val: I32) {
 fun IsInBody(st: ^DomState, id: I32) -> Bool {
 	var cur = id
 	for cur > 0i32 {
-		if cur == st.bodyId { return true }
+		if cur == st.bodyId {
+			return true
+		}
 		if let .Some(node) = st.nodes.Get(cur) {
 			cur = node.parent
 		} else {
@@ -302,7 +312,9 @@ fun ReleaseDetachedInputs(st: ^DomState) {
 	if !IsInBody(st, st.activeElement) {
 		st.activeElement = st.bodyId
 	}
-	if st.captures.Len() == 0 { return }
+	if st.captures.Len() == 0 {
+		return
+	}
 	let ids = st.captures.Keys()
 	for i in 0..ids.Len() {
 		if let .Some(id) = ids.Get(i) {
@@ -326,8 +338,12 @@ fun DetachFromParent(st: ^DomState, childNode: ^DomNode) {
 }
 
 fun InsertSingleBefore(st: ^DomState, parentNode: ^DomNode, childNode: ^DomNode, anchorRaw: I32) {
-	if childNode.id == parentNode.id { return }
-	if anchorRaw == childNode.id { return }
+	if childNode.id == parentNode.id {
+		return
+	}
+	if anchorRaw == childNode.id {
+		return
+	}
 	DetachFromParent(st, childNode)
 	childNode.parent = parentNode.id
 	if anchorRaw > 0i32 {
@@ -358,7 +374,9 @@ fun FindById(st: ^DomState, n: ^DomNode, targetId: String) -> ?NodeId {
 	match n.kind {
 		.Element => {
 			if let .Some(v) = n.attrs.Get("id") {
-				if v == targetId { return .Some(NodeId{ raw: n.id }) }
+				if v == targetId {
+					return .Some(NodeId{ raw: n.id })
+				}
 			}
 		}
 		_ => {}
@@ -377,7 +395,9 @@ fun FindById(st: ^DomState, n: ^DomNode, targetId: String) -> ?NodeId {
 
 fun implGetElementById(id: String) -> ?NodeId {
 	let st = EnsureDom()
-	if id == "" { return .None }
+	if id == "" {
+		return .None
+	}
 	if let .Some(body) = st.nodes.Get(st.bodyId) {
 		if let .Some(found) = FindById(st, body, id) {
 			return .Some(found)
@@ -481,7 +501,9 @@ fun implPreserveTree(node: NodeId, preserve: Bool) {
 
 fun implDisposeTree(node: NodeId) {
 	let st = EnsureDom()
-	if node.raw == st.bodyId || node.raw == st.headId { return }
+	if node.raw == st.bodyId || node.raw == st.headId {
+		return
+	}
 	implRemoveNode(node)
 	var stack = List[I32].New()
 	stack.Push(node.raw)
@@ -525,7 +547,9 @@ fun implClearChildren(parent: NodeId) {
 fun implParentNode(node: NodeId) -> ?NodeId {
 	let st = EnsureDom()
 	if let .Some(n) = GetNode(st, node) {
-		if n.parent > 0i32 { return .Some(NodeId{ raw: n.parent }) }
+		if n.parent > 0i32 {
+			return .Some(NodeId{ raw: n.parent })
+		}
 	}
 	.None
 }
@@ -546,7 +570,9 @@ fun implNextSibling(node: NodeId) -> ?NodeId {
 		.Some(v) => v
 		.None => return .None
 	}
-	if n.parent <= 0i32 { return .None }
+	if n.parent <= 0i32 {
+		return .None
+	}
 	let p = match st.nodes.Get(n.parent) {
 		.Some(v) => v
 		.None => return .None
@@ -687,11 +713,15 @@ fun implGetAttr(node: NodeId, name: String) -> ?String {
 		.None => return .None
 	}
 	if name == "class" {
-		if n.classes.Len() == 0 { return .None }
+		if n.classes.Len() == 0 {
+			return .None
+		}
 		return .Some(JoinClasses(n.classes))
 	}
 	if name == "style" {
-		if n.styleOrder.Len() == 0 { return .None }
+		if n.styleOrder.Len() == 0 {
+			return .None
+		}
 		return .Some(FormatStyle(n))
 	}
 	n.attrs.Get(name)
@@ -728,7 +758,9 @@ fun implHasAttr(node: NodeId, name: String) -> Bool {
 fun implAddClass(node: NodeId, name: String) {
 	let st = EnsureDom()
 	let trimmed = name.Trim()
-	if trimmed == "" { return }
+	if trimmed == "" {
+		return
+	}
 	if let .Some(n) = GetNode(st, node) {
 		if !ListContainsString(n.classes, trimmed) {
 			n.classes.Push(trimmed)
@@ -739,7 +771,9 @@ fun implAddClass(node: NodeId, name: String) {
 fun implRemoveClass(node: NodeId, name: String) {
 	let st = EnsureDom()
 	let trimmed = name.Trim()
-	if trimmed == "" { return }
+	if trimmed == "" {
+		return
+	}
 	if let .Some(n) = GetNode(st, node) {
 		_ = ListRemoveString(var n.classes, trimmed)
 	}
@@ -849,7 +883,9 @@ fun implFocus(node: NodeId) {
 	}
 	if st.activeElement != st.bodyId {
 		implBlur(NodeId{ raw: st.activeElement })
-		if st.activeElement != st.bodyId || !IsInBody(st, node.raw) { return }
+		if st.activeElement != st.bodyId || !IsInBody(st, node.raw) {
+			return
+		}
 	}
 	st.activeElement = node.raw
 	DispatchFocus(node, "focus")
@@ -884,7 +920,9 @@ fun implDefaultPrevented() -> Bool {
 
 fun implSetPointerCapture(node: NodeId, pointerId: I32) -> Bool {
 	let st = EnsureDom()
-	if !IsInBody(st, node.raw) { return false }
+	if !IsInBody(st, node.raw) {
+		return false
+	}
 	st.captures.Set(pointerId, node)
 	true
 }
@@ -899,12 +937,19 @@ fun implReleasePointerCapture(node: NodeId, pointerId: I32) {
 	}
 }
 
-fun implAnimateOffset(_node: NodeId, _dx: F64, _dy: F64, _durationMs: I32) {
-}
+fun implAnimateOffset(_node: NodeId, _dx: F64, _dy: F64, _durationMs: I32) {}
 
-fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
+fun implListenWithOptions(
+	node: NodeId,
+	eventType: String,
+	preventDefault: Bool,
+	stopPropagation: Bool,
+	handler: (Event) -> Unit,
+) -> EventId {
 	let st = EnsureDom()
-	if !node.IsValid() { return EventId.Invalid() }
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
 	let id = st.nextEventId
 	st.nextEventId += 1i32
 	let entry = box ListenerEntry{
@@ -923,7 +968,9 @@ fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool,
 
 fun implUnlisten(id: EventId) {
 	let st = EnsureDom()
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	if let .Some(entry) = st.listeners.Get(id.raw) {
 		if entry.active {
 			entry.active = false
@@ -953,16 +1000,23 @@ fun implNodeListenerCount(node: NodeId) -> I64 {
 }
 
 fun ShouldBubble(eventType: String) -> Bool {
-	if eventType == "focusin" || eventType == "focusout" { return true }
-	if eventType == "pointerdown" || eventType == "pointermove" || eventType == "pointerup" || eventType == "pointercancel" || eventType == "lostpointercapture" {
+	if eventType == "focusin" || eventType == "focusout" {
 		return true
 	}
-	eventType == "click" || eventType == "dblclick" || eventType == "input" || eventType == "change" || eventType == "keydown" || eventType == "keyup" || eventType == "submit" || eventType == "mousedown" || eventType == "mouseup"
+	if eventType == "pointerdown" || eventType == "pointermove" || eventType == "pointerup" ||
+			eventType == "pointercancel" || eventType == "lostpointercapture" {
+		return true
+	}
+	eventType == "click" || eventType == "dblclick" || eventType == "input" ||
+		eventType == "change" || eventType == "keydown" || eventType == "keyup" ||
+		eventType == "submit" || eventType == "mousedown" || eventType == "mouseup"
 }
 
 fun implDispatchEvent(node: NodeId, event: Event) {
 	let st = EnsureDom()
-	if !node.IsValid() { return }
+	if !node.IsValid() {
+		return
+	}
 	let outerDispatch = st.dispatching
 	let outerCanceled = st.canceled
 	st.dispatching = true
@@ -1013,7 +1067,9 @@ fun implDispatchEvent(node: NodeId, event: Event) {
 				}
 			}
 		}
-		if !bubbles || stopped { break }
+		if !bubbles || stopped {
+			break
+		}
 		match st.nodes.Get(cur) {
 			.Some(n) => {
 				cur = n.parent
@@ -1085,7 +1141,9 @@ fun EscapeCommentText(s: String, var sb: StringBuilder) {
 }
 
 fun IsVoidTag(tag: String) -> Bool {
-	tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" || tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" || tag == "param" || tag == "source" || tag == "track" || tag == "wbr"
+	tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" ||
+		tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" ||
+		tag == "param" || tag == "source" || tag == "track" || tag == "wbr"
 }
 
 fun FormatStyle(n: ^DomNode) -> String {
@@ -1137,7 +1195,9 @@ fun SerializeNode(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
 			}
 			for i in 0..n.attrOrder.Len() {
 				if let .Some(k) = n.attrOrder.Get(i) {
-					if k == "checked" || k == "disabled" || k == "value" { continue }
+					if k == "checked" || k == "disabled" || k == "value" {
+						continue
+					}
 					if let .Some(v) = n.attrs.Get(k) {
 						sb.Append(" ")
 						sb.Append(k)
@@ -1159,7 +1219,9 @@ fun SerializeNode(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
 				sb.Append(" disabled")
 			}
 			sb.Append(">")
-			if IsVoidTag(n.tag) { return }
+			if IsVoidTag(n.tag) {
+				return
+			}
 			if n.tag == "textarea" && n.hasValue && n.children.Len() == 0 {
 				EscapeHtmlText(n.value, var sb)
 			} else if n.hasRawInnerHtml && n.children.Len() == 0 {
@@ -1208,7 +1270,9 @@ fun implInnerHtml(node: NodeId) -> String {
 		.Some(v) => v
 		.None => return ""
 	}
-	if n.hasRawInnerHtml && n.children.Len() == 0 { return n.rawInnerHtml }
+	if n.hasRawInnerHtml && n.children.Len() == 0 {
+		return n.rawInnerHtml
+	}
 	var sb = StringBuilder.New()
 	for i in 0..n.children.Len() {
 		if let .Some(cid) = n.children.Get(i) {
@@ -1236,11 +1300,9 @@ fun implSetInnerHtml(node: NodeId, html: String) {
 	}
 }
 
-fun implScrollIntoView(_node: NodeId) {
-}
+fun implScrollIntoView(_node: NodeId) {}
 
-fun implScrollTo(_node: NodeId, _x: F64, _y: F64) {
-}
+fun implScrollTo(_node: NodeId, _x: F64, _y: F64) {}
 
 fun implGetBoundingRect(node: NodeId) -> Rect {
 	let st = EnsureDom()
@@ -1257,7 +1319,9 @@ fun implGetBoundingRect(node: NodeId) -> Rect {
 
 fun implObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
 	let st = EnsureDom()
-	if !node.IsValid() { return EventId.Invalid() }
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
 	let id = st.nextResizeId
 	st.nextResizeId += 1i32
 	let entry = box ResizeObserverEntry{
@@ -1273,7 +1337,9 @@ fun implObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
 
 fun implUnobserveResize(id: EventId) {
 	let st = EnsureDom()
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	if let .Some(entry) = st.resizeObservers.Get(id.raw) {
 		if entry.active {
 			entry.active = false
@@ -1318,7 +1384,9 @@ fun implDispatchResize(node: NodeId, rect: Rect) {
 
 fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
 	let st = EnsureDom()
-	if !node.IsValid() { return EventId.Invalid() }
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
 	let id = st.nextInterId
 	st.nextInterId += 1i32
 	let entry = box IntersectionObserverEntry{
@@ -1334,7 +1402,9 @@ fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
 
 fun implUnobserveIntersection(id: EventId) {
 	let st = EnsureDom()
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	if let .Some(entry) = st.intersectionObservers.Get(id.raw) {
 		if entry.active {
 			entry.active = false
@@ -1399,19 +1469,23 @@ fun implNodeKind(node: NodeId) -> String {
 fun MatchesAttrPart(n: ^DomNode, attrExpr: String) -> Bool {
 	let eqIdx = match attrExpr.IndexOf("=") {
 		.Some(idx) => idx
-		.None => return n.attrs.Has(attrExpr) || attrExpr == "checked" && n.checked || attrExpr == "disabled" && n.disabled
+		.None => return n.attrs.Has(attrExpr) || (attrExpr == "checked" && n.checked) || (attrExpr == "disabled" && n.disabled)
 	}
 	let name = attrExpr.Slice(0, eqIdx).Trim()
 	var val = attrExpr.Slice(eqIdx + 1, attrExpr.Len()).Trim()
 	if val.Len() >= 2 {
 		let first = val.ByteAt(0)
 		let last = val.ByteAt(val.Len() - 1)
-		if first == 34u8 && last == 34u8 || first == 39u8 && last == 39u8 {
+		if (first == 34u8 && last == 34u8) || (first == 39u8 && last == 39u8) {
 			val = val.Slice(1, val.Len() - 1)
 		}
 	}
-	if name == "class" { return JoinClasses(n.classes) == val }
-	if name == "value" { return n.value == val }
+	if name == "class" {
+		return JoinClasses(n.classes) == val
+	}
+	if name == "value" {
+		return n.value == val
+	}
 	match n.attrs.Get(name) {
 		.Some(actual) => actual == val
 		.None => false
@@ -1424,8 +1498,12 @@ fun MatchesSimpleSelector(n: ^DomNode, sel: String) -> Bool {
 		_ => return false
 	}
 	let s = sel.Trim()
-	if s == "" { return false }
-	if s == "*" { return true }
+	if s == "" {
+		return false
+	}
+	if s == "*" {
+		return true
+	}
 	if s.StartsWith("#") {
 		let idVal = s.Slice(1, s.Len())
 		return match n.attrs.Get("id") {
@@ -1440,7 +1518,9 @@ fun MatchesSimpleSelector(n: ^DomNode, sel: String) -> Bool {
 		if s.EndsWith("]") {
 			let prefix = s.Slice(0, bracketIdx)
 			let attrExpr = s.Slice(bracketIdx + 1, s.Len() - 1)
-			if prefix != "" && !MatchesSimpleSelector(n, prefix) { return false }
+			if prefix != "" && !MatchesSimpleSelector(n, prefix) {
+				return false
+			}
 			return MatchesAttrPart(n, attrExpr)
 		}
 	}
@@ -1470,7 +1550,9 @@ fun CollectQuery(st: ^DomState, n: ^DomNode, sel: String, var out: List[NodeId])
 fun implQuerySelector(selector: String) -> ?NodeId {
 	let st = EnsureDom()
 	let s = selector.Trim()
-	if s == "body" { return .Some(NodeId{ raw: st.bodyId }) }
+	if s == "body" {
+		return .Some(NodeId{ raw: st.bodyId })
+	}
 	let matches = implQuerySelectorAll(NodeId{ raw: st.bodyId }, s)
 	matches.Get(0)
 }

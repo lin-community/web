@@ -12,7 +12,7 @@ struct FetchLog {
 @Test
 fun TestFetchMock(t: ^testing.Test) {
 	Reset()
-	MockResponse("/api/todos", 200i32, "[{\"id\":1}]")
+	MockResponse("/api/todos", 200i32, #"[{"id":1}]"#)
 
 	let log = box FetchLog{
 		status: 0i32
@@ -28,7 +28,7 @@ fun TestFetchMock(t: ^testing.Test) {
 	t.Assert(id.IsValid())
 	t.Equal(log.status, 200i32)
 	t.Assert(log.ok)
-	t.Equal(log.body, "[{\"id\":1}]")
+	t.Equal(log.body, #"[{"id":1}]"#)
 
 	let miss = box FetchLog{
 		status: 0i32
@@ -52,7 +52,7 @@ fun TestFetchMock(t: ^testing.Test) {
 	}
 	var hdrs = Map[String, String].New()
 	hdrs.Set("Authorization", "Bearer tok")
-	_ = RequestWithHeaders("PUT", "/api/item/1", hdrs, "{\"name\":\"a\"}", 5000i32, (res: FetchResponse) => {
+	_ = RequestWithHeaders("PUT", "/api/item/1", hdrs, #"{"name":"a"}"#, 5000i32, (res: FetchResponse) => {
 		putLog.status = res.status
 		putLog.body = res.body
 	})

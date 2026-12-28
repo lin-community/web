@@ -1,5 +1,5 @@
 //! Browser backend for `web.window` (`js-none` & `wasm32-none`).
-@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:When(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
 @file:Unsafe
 
 import web.bridge
@@ -269,7 +269,9 @@ fun implSetTimeout(delayMs: I32, cb: () -> Unit) -> TimerId {
 }
 
 fun implClearTimeout(id: TimerId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserWin()
 	if let .Some(entry) = st.timers.Get(id.raw) {
 		if entry.active {
@@ -285,8 +287,7 @@ fun implActiveTimerCount() -> I64 {
 	EnsureBrowserWin().activeTimers
 }
 
-fun implFlushTimers() {
-}
+fun implFlushTimers() {}
 
 fun implRequestAnimationFrame(cb: (F64) -> Unit) -> RafId {
 	let st = EnsureBrowserWin()
@@ -300,7 +301,9 @@ fun implRequestAnimationFrame(cb: (F64) -> Unit) -> RafId {
 }
 
 fun implCancelAnimationFrame(id: RafId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserWin()
 	if let .Some(entry) = st.rafs.Get(id.raw) {
 		if entry.active {
@@ -316,8 +319,7 @@ fun implActiveRafCount() -> I64 {
 	EnsureBrowserWin().activeRafs
 }
 
-fun implFlushAnimationFrames(_timestampMs: F64) {
-}
+fun implFlushAnimationFrames(_timestampMs: F64) {}
 
 fun implGetLocationHref() -> String {
 	let len = host_win_get_href()
@@ -367,7 +369,9 @@ fun implOnPopState(cb: (String) -> Unit) -> dom.EventId {
 }
 
 fun implOffPopState(id: dom.EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserWin()
 	if let .Some(entry) = st.popListeners.Get(id.raw) {
 		if entry.active {
@@ -410,7 +414,9 @@ fun implOnHashChange(cb: (String) -> Unit) -> dom.EventId {
 }
 
 fun implOffHashChange(id: dom.EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserWin()
 	if let .Some(entry) = st.hashListeners.Get(id.raw) {
 		if entry.active {
@@ -432,7 +438,9 @@ fun implDispatchHashChange(newHash: String) {
 
 fun implStorageGet(key: String) -> ?String {
 	let len = fixed (key) { host_win_storage_get(key.AsPtr(), key.Len() as I32) }
-	if len < 0i32 { return .None }
+	if len < 0i32 {
+		return .None
+	}
 	.Some(bridge.PullString(len))
 }
 
@@ -458,7 +466,9 @@ fun implStorageLen() -> I64 {
 
 fun implSessionStorageGet(key: String) -> ?String {
 	let len = fixed (key) { host_win_session_get(key.AsPtr(), key.Len() as I32) }
-	if len < 0i32 { return .None }
+	if len < 0i32 {
+		return .None
+	}
 	.Some(bridge.PullString(len))
 }
 
@@ -516,8 +526,7 @@ fun implInnerHeight() -> F64 {
 	host_win_inner_height()
 }
 
-fun implSetViewportSize(_w: F64, _h: F64) {
-}
+fun implSetViewportSize(_w: F64, _h: F64) {}
 
 fun implMatchMedia(query: String) -> Bool {
 	fixed (query) {
@@ -539,7 +548,9 @@ fun implOnMediaChange(query: String, cb: (Bool) -> Unit) -> dom.EventId {
 }
 
 fun implOffMediaChange(id: dom.EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserWin()
 	if let .Some(entry) = st.mediaListeners.Get(id.raw) {
 		if entry.active {
@@ -555,12 +566,18 @@ fun implActiveMediaListenerCount() -> I64 {
 	EnsureBrowserWin().activeMedia
 }
 
-fun implDispatchMediaChange(_query: String, _matches: Bool) {
-}
+fun implDispatchMediaChange(_query: String, _matches: Bool) {}
 
 fun implDownloadText(filename: String, content: String, mimeType: String) {
 	fixed (filename, content, mimeType) {
-		host_win_download_text(filename.AsPtr(), filename.Len() as I32, content.AsPtr(), content.Len() as I32, mimeType.AsPtr(), mimeType.Len() as I32)
+		host_win_download_text(
+			filename.AsPtr(),
+			filename.Len() as I32,
+			content.AsPtr(),
+			content.Len() as I32,
+			mimeType.AsPtr(),
+			mimeType.Len() as I32,
+		)
 	}
 }
 

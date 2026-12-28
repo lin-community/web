@@ -347,7 +347,13 @@ pub fun Listen(node: NodeId, eventType: String, handler: (Event) -> Unit) -> Eve
 }
 
 /// Registers an event listener with explicit `preventDefault` and `stopPropagation` behavior.
-pub fun ListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
+pub fun ListenWithOptions(
+	node: NodeId,
+	eventType: String,
+	preventDefault: Bool,
+	stopPropagation: Bool,
+	handler: (Event) -> Unit,
+) -> EventId {
 	implListenWithOptions(node, eventType, preventDefault, stopPropagation, handler)
 }
 
@@ -543,7 +549,17 @@ pub fun DispatchSubmit(node: NodeId) {
 }
 
 /// Programmatically dispatches a mouse event with coordinates, button, and modifier keys.
-pub fun DispatchMouse(node: NodeId, eventType: String, x: F64, y: F64, button: I32, ctrl: Bool, shift: Bool, alt: Bool, meta: Bool) {
+pub fun DispatchMouse(
+	node: NodeId,
+	eventType: String,
+	x: F64,
+	y: F64,
+	button: I32,
+	ctrl: Bool,
+	shift: Bool,
+	alt: Bool,
+	meta: Bool,
+) {
 	implDispatchEvent(node, Event{
 		eventType: eventType
 		target: node
@@ -561,7 +577,15 @@ pub fun DispatchMouse(node: NodeId, eventType: String, x: F64, y: F64, button: I
 }
 
 /// Programmatically dispatches a keyboard event with modifier keys.
-pub fun DispatchKeyWithMods(node: NodeId, eventType: String, key: String, ctrl: Bool, shift: Bool, alt: Bool, meta: Bool) {
+pub fun DispatchKeyWithMods(
+	node: NodeId,
+	eventType: String,
+	key: String,
+	ctrl: Bool,
+	shift: Bool,
+	alt: Bool,
+	meta: Bool,
+) {
 	implDispatchEvent(node, Event{
 		eventType: eventType
 		target: node

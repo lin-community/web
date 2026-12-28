@@ -15,21 +15,24 @@ def UrlParts: Eq {
 }
 
 fun IsUnreservedByte(b: U8) -> Bool {
-	b >= 65u8 && b <= 90u8 || b >= 97u8 && b <= 122u8 || b >= 48u8 && b <= 57u8 || b == 45u8 || b == 95u8 || b == 46u8 || b == 126u8
+	(b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) ||
+		b == 45u8 || b == 95u8 || b == 46u8 || b == 126u8
 }
 
 fun HexDigit(n: U8) -> U8 {
-	if n < 10u8 {
-		48u8 + n
-	} else {
-		55u8 + n
-	}
+	if n < 10u8 { 48u8 + n } else { 55u8 + n }
 }
 
 fun ParseHexByte(b: U8) -> ?U8 {
-	if b >= 48u8 && b <= 57u8 { return .Some(b - 48u8) }
-	if b >= 65u8 && b <= 70u8 { return .Some(b - 55u8) }
-	if b >= 97u8 && b <= 102u8 { return .Some(b - 87u8) }
+	if b >= 48u8 && b <= 57u8 {
+		return .Some(b - 48u8)
+	}
+	if b >= 65u8 && b <= 70u8 {
+		return .Some(b - 55u8)
+	}
+	if b >= 97u8 && b <= 102u8 {
+		return .Some(b - 87u8)
+	}
 	.None
 }
 
@@ -43,7 +46,7 @@ pub fun EncodeComponent(s: String) -> String {
 			sb.AppendByte(b)
 		} else {
 			sb.AppendByte(37u8)
-			sb.AppendByte(HexDigit(b >> 4u8 & 15u8))
+			sb.AppendByte(HexDigit((b >> 4u8) & 15u8))
 			sb.AppendByte(HexDigit(b & 15u8))
 		}
 	}
@@ -64,7 +67,7 @@ pub fun DecodeComponent(s: String) -> String {
 				.Some(h) => {
 					match lo {
 						.Some(l) => {
-							sb.AppendByte(h << 4u8 | l)
+							sb.AppendByte((h << 4u8) | l)
 							i += 3
 							continue
 						}
@@ -91,11 +94,15 @@ pub fun ParseQuery(query: String) -> Map[String, String] {
 	if raw.StartsWith("?") {
 		raw = raw.Slice(1, raw.Len())
 	}
-	if raw == "" { return out }
+	if raw == "" {
+		return out
+	}
 	let pairs = raw.Split("&")
 	for i in 0..pairs.Len() {
 		if let .Some(pair) = pairs.Get(i) {
-			if pair == "" { continue }
+			if pair == "" {
+				continue
+			}
 			match pair.IndexOf("=") {
 				.None => out.Set(DecodeQueryPart(pair), "")
 				.Some(eq) => {

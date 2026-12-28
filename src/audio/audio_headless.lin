@@ -1,5 +1,5 @@
 //! Native headless mock backend for `web.audio`.
-@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:When(!(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)))
 @file:Unsafe
 
 struct MockAudioCtx {
@@ -103,7 +103,9 @@ fun implDestination(ctx: AudioCtxId) -> AudioNodeId {
 
 fun implCreateOscillator(ctx: AudioCtxId, waveType: String, freq: F64) -> AudioNodeId {
 	let st = EnsureAudio()
-	if !st.ctxs.Has(ctx.raw) { return AudioNodeId.Invalid() }
+	if !st.ctxs.Has(ctx.raw) {
+		return AudioNodeId.Invalid()
+	}
 	let nid = st.nextNodeId
 	st.nextNodeId += 1i32
 	let node = box MockAudioNode{
@@ -121,7 +123,9 @@ fun implCreateOscillator(ctx: AudioCtxId, waveType: String, freq: F64) -> AudioN
 
 fun implCreateGain(ctx: AudioCtxId, gain: F64) -> AudioNodeId {
 	let st = EnsureAudio()
-	if !st.ctxs.Has(ctx.raw) { return AudioNodeId.Invalid() }
+	if !st.ctxs.Has(ctx.raw) {
+		return AudioNodeId.Invalid()
+	}
 	let nid = st.nextNodeId
 	st.nextNodeId += 1i32
 	let node = box MockAudioNode{

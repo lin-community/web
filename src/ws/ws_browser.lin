@@ -1,5 +1,5 @@
 //! Browser WebSocket backend (`js-none` & `wasm32-none`).
-@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:When(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
 @file:Unsafe
 
 import web.bridge
@@ -127,7 +127,9 @@ fun implSend(id: WsId, msg: String) {
 }
 
 fun implClose(id: WsId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserWs()
 	if let .Some(sock) = st.sockets.Get(id.raw) {
 		if sock.active {
@@ -175,17 +177,13 @@ fun implActiveSocketCount() -> I64 {
 	EnsureBrowserWs().activeCount
 }
 
-fun implSimulateOpen(_id: WsId) {
-}
+fun implSimulateOpen(_id: WsId) {}
 
-fun implSimulateMessage(_id: WsId, _msg: String) {
-}
+fun implSimulateMessage(_id: WsId, _msg: String) {}
 
-fun implSimulateClose(_id: WsId, _code: I32, _reason: String) {
-}
+fun implSimulateClose(_id: WsId, _code: I32, _reason: String) {}
 
-fun implSimulateError(_id: WsId, _err: String) {
-}
+fun implSimulateError(_id: WsId, _err: String) {}
 
 fun implSentMessages(_id: WsId) -> List[String] {
 	List[String].New()

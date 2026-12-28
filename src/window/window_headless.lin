@@ -1,5 +1,5 @@
 //! Native headless mock backend for `web.window`.
-@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:When(!(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)))
 @file:Unsafe
 
 import web.dom
@@ -112,8 +112,12 @@ fun EnsureWin() -> ^WindowState {
 }
 
 fun NormalizeHash(hash: String) -> String {
-	if hash == "" { return "" }
-	if hash.StartsWith("#") { return hash }
+	if hash == "" {
+		return ""
+	}
+	if hash.StartsWith("#") {
+		return hash
+	}
 	"#" + hash
 }
 
@@ -133,7 +137,9 @@ fun implSetTimeout(delayMs: I32, cb: () -> Unit) -> TimerId {
 }
 
 fun implClearTimeout(id: TimerId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureWin()
 	if let .Some(entry) = st.timers.Get(id.raw) {
 		if entry.active {
@@ -178,7 +184,9 @@ fun implRequestAnimationFrame(cb: (F64) -> Unit) -> RafId {
 }
 
 fun implCancelAnimationFrame(id: RafId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureWin()
 	if let .Some(entry) = st.rafs.Get(id.raw) {
 		if entry.active {
@@ -222,8 +230,12 @@ fun implGetPathname() -> String {
 }
 
 fun NormalizePath(path: String) -> String {
-	if path == "" { return "/" }
-	if path.StartsWith("/") { return path }
+	if path == "" {
+		return "/"
+	}
+	if path.StartsWith("/") {
+		return path
+	}
 	"/" + path
 }
 
@@ -307,7 +319,9 @@ fun implOnPopState(cb: (String) -> Unit) -> dom.EventId {
 }
 
 fun implOffPopState(id: dom.EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureWin()
 	if let .Some(entry) = st.popListeners.Get(id.raw) {
 		if entry.active {
@@ -368,7 +382,9 @@ fun implOnHashChange(cb: (String) -> Unit) -> dom.EventId {
 }
 
 fun implOffHashChange(id: dom.EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureWin()
 	if let .Some(entry) = st.hashListeners.Get(id.raw) {
 		if entry.active {
@@ -457,8 +473,7 @@ fun implInnerWidth() -> F64 {
 	EnsureWin().innerWidth
 }
 
-fun implScrollBy(_dx: F64, _dy: F64) {
-}
+fun implScrollBy(_dx: F64, _dy: F64) {}
 
 fun implInnerHeight() -> F64 {
 	EnsureWin().innerHeight
@@ -490,7 +505,9 @@ fun implOnMediaChange(query: String, cb: (Bool) -> Unit) -> dom.EventId {
 }
 
 fun implOffMediaChange(id: dom.EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureWin()
 	if let .Some(entry) = st.mediaListeners.Get(id.raw) {
 		if entry.active {

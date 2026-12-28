@@ -20,12 +20,12 @@ fun TestTimersAndRaf(t: ^testing.Test) {
 		lastHash: ""
 		hashCount: 0
 	}
-	let t1 = SetTimeout(10i32, () => {
+	let t1 = SetTimeout(10i32) { =>
 		log.fired += 1
-	})
-	let t2 = SetTimeout(20i32, () => {
+	}
+	let t2 = SetTimeout(20i32) { =>
 		log.cancelled += 1
-	})
+	}
 	t.Assert(t1.IsValid())
 	t.Equal(ActiveTimerCount(), 2)
 

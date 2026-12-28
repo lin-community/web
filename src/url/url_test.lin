@@ -18,6 +18,9 @@ fun TestUrlEncodeDecodeAndQuery(t: ^testing.Test) {
 	params.Set("a", "hello world")
 	t.Equal(BuildQuery(params), "a=hello%20world&b=2")
 
-	t.Equal(SplitPathAndQuery("/todos?filter=active&sort=asc"), UrlParts{ path: "/todos"; query: "filter=active&sort=asc" })
+	t.Equal(
+		SplitPathAndQuery("/todos?filter=active&sort=asc"),
+		UrlParts{ path: "/todos"; query: "filter=active&sort=asc" },
+	)
 	t.Equal(SplitPathAndQuery("/todos"), UrlParts{ path: "/todos"; query: "" })
 }

@@ -1,5 +1,5 @@
 //! Native headless mock backend for `web.canvas`.
-@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:When(!(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)))
 @file:Unsafe
 
 import web.dom
@@ -34,7 +34,9 @@ fun Record(ctx: CanvasCtxId, cmd: String) {
 }
 
 fun implGetContext2D(canvasNode: dom.NodeId) -> CanvasCtxId {
-	if !canvasNode.IsValid() { return CanvasCtxId.Invalid() }
+	if !canvasNode.IsValid() {
+		return CanvasCtxId.Invalid()
+	}
 	let st = EnsureCanvas()
 	let id = st.nextId
 	st.nextId += 1i32

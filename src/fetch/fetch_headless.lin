@@ -1,5 +1,5 @@
 //! Native headless mock backend for `web.fetch`.
-@file:When(!(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
+@file:When(!(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)))
 @file:Unsafe
 
 struct MockEntry {
@@ -49,12 +49,18 @@ fun implRequest(_method: String, url: String, _body: String, cb: (FetchResponse)
 	FetchId{ raw: id }
 }
 
-fun implRequestWithHeaders(method: String, url: String, _headers: Map[String, String], body: String, _timeoutMs: I32, cb: (FetchResponse) -> Unit) -> FetchId {
+fun implRequestWithHeaders(
+	method: String,
+	url: String,
+	_headers: Map[String, String],
+	body: String,
+	_timeoutMs: I32,
+	cb: (FetchResponse) -> Unit,
+) -> FetchId {
 	implRequest(method, url, body, cb)
 }
 
-fun implAbort(_id: FetchId) {
-}
+fun implAbort(_id: FetchId) {}
 
 fun implActiveFetchCount() -> I64 {
 	EnsureFetch().activeCount

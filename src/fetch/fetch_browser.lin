@@ -1,5 +1,5 @@
 //! Browser Fetch backend (`js-none` & `wasm32-none`).
-@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:When(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
 @file:Unsafe
 
 import web.bridge
@@ -8,7 +8,18 @@ import web.bridge
 fun host_fetch_request(id: I32, mPtr: *U8, mLen: I32, uPtr: *U8, uLen: I32, bPtr: *U8, bLen: I32)
 
 @Extern("__lin_web_fetch_request_ex")
-fun host_fetch_request_ex(id: I32, mPtr: *U8, mLen: I32, uPtr: *U8, uLen: I32, hPtr: *U8, hLen: I32, bPtr: *U8, bLen: I32, timeoutMs: I32)
+fun host_fetch_request_ex(
+	id: I32,
+	mPtr: *U8,
+	mLen: I32,
+	uPtr: *U8,
+	uLen: I32,
+	hPtr: *U8,
+	hLen: I32,
+	bPtr: *U8,
+	bLen: I32,
+	timeoutMs: I32,
+)
 
 @Extern("__lin_web_fetch_abort")
 fun host_fetch_abort(id: I32)
@@ -69,7 +80,15 @@ fun implRequest(method: String, url: String, body: String, cb: (FetchResponse) -
 	st.entries.Set(id, entry)
 	st.activeCount += 1
 	fixed (method, url, body) {
-		host_fetch_request(id, method.AsPtr(), method.Len() as I32, url.AsPtr(), url.Len() as I32, body.AsPtr(), body.Len() as I32)
+		host_fetch_request(
+			id,
+			method.AsPtr(),
+			method.Len() as I32,
+			url.AsPtr(),
+			url.Len() as I32,
+			body.AsPtr(),
+			body.Len() as I32,
+		)
 	}
 	FetchId{ raw: id }
 }
@@ -90,7 +109,14 @@ fun EncodeHeaders(headers: Map[String, String]) -> String {
 	sb.Build()
 }
 
-fun implRequestWithHeaders(method: String, url: String, headers: Map[String, String], body: String, timeoutMs: I32, cb: (FetchResponse) -> Unit) -> FetchId {
+fun implRequestWithHeaders(
+	method: String,
+	url: String,
+	headers: Map[String, String],
+	body: String,
+	timeoutMs: I32,
+	cb: (FetchResponse) -> Unit,
+) -> FetchId {
 	let st = EnsureBrowserFetch()
 	let id = st.nextId
 	st.nextId += 1i32
@@ -99,13 +125,26 @@ fun implRequestWithHeaders(method: String, url: String, headers: Map[String, Str
 	st.activeCount += 1
 	let hdrs = EncodeHeaders(headers)
 	fixed (method, url, hdrs, body) {
-		host_fetch_request_ex(id, method.AsPtr(), method.Len() as I32, url.AsPtr(), url.Len() as I32, hdrs.AsPtr(), hdrs.Len() as I32, body.AsPtr(), body.Len() as I32, timeoutMs)
+		host_fetch_request_ex(
+			id,
+			method.AsPtr(),
+			method.Len() as I32,
+			url.AsPtr(),
+			url.Len() as I32,
+			hdrs.AsPtr(),
+			hdrs.Len() as I32,
+			body.AsPtr(),
+			body.Len() as I32,
+			timeoutMs,
+		)
 	}
 	FetchId{ raw: id }
 }
 
 fun implAbort(id: FetchId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserFetch()
 	if let .Some(entry) = st.entries.Get(id.raw) {
 		if entry.active {
@@ -121,11 +160,9 @@ fun implActiveFetchCount() -> I64 {
 	EnsureBrowserFetch().activeCount
 }
 
-fun implMockResponse(_url: String, _status: I32, _body: String) {
-}
+fun implMockResponse(_url: String, _status: I32, _body: String) {}
 
-fun implClearMocks() {
-}
+fun implClearMocks() {}
 
 fun implReset() {
 	gBrowserFetch = .None

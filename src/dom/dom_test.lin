@@ -162,7 +162,7 @@ fun TestDomTreeAndHtmlSerialization(t: ^testing.Test) {
 	RemoveStyle(div, "color")
 	t.Equal(GetStyle(div, "color"), .None)
 
-	let txt = CreateText("Hello <World> & \"Lin\"")
+	let txt = CreateText(#"Hello <World> & "Lin""#)
 	let cmt = CreateComment("anchor")
 	let inp = CreateElement("input")
 	SetAttr(inp, "type", "checkbox")
@@ -174,8 +174,8 @@ fun TestDomTreeAndHtmlSerialization(t: ^testing.Test) {
 	AppendChild(div, inp)
 	AppendChild(body, div)
 
-	t.Equal(GetText(div), "Hello <World> & \"Lin\"")
-	let expectedHtml = "<div class=\"container dark\" style=\"display: flex\" id=\"app\">Hello &lt;World&gt; &amp; &quot;Lin&quot;<!--anchor--><input type=\"checkbox\" checked disabled></div>"
+	t.Equal(GetText(div), #"Hello <World> & "Lin""#)
+	let expectedHtml = #"<div class="container dark" style="display: flex" id="app">Hello &lt;World&gt; &amp; &quot;Lin&quot;<!--anchor--><input type="checkbox" checked disabled></div>"#
 	t.Equal(ToHtml(div), expectedHtml)
 }
 
@@ -315,7 +315,7 @@ fun TestDomQuerySelector(t: ^testing.Test) {
 	t.Equal(QuerySelector(".toggle"), .Some(c1))
 	t.Equal(QuerySelector("input.new-todo"), .Some(c2))
 	t.Equal(QuerySelectorAll(app, "input").Len(), 2)
-	t.Equal(QuerySelectorAll(app, "input[type=\"checkbox\"]").Len(), 1)
+	t.Equal(QuerySelectorAll(app, #"input[type="checkbox"]"#).Len(), 1)
 }
 
 struct ResizeLog {
@@ -333,7 +333,7 @@ fun TestDomInnerHtmlRectAndResizeObserver(t: ^testing.Test) {
 
 	SetInnerHtml(boxEl, "<b>Hello</b>")
 	t.Equal(InnerHtml(boxEl), "<b>Hello</b>")
-	t.Equal(ToHtml(boxEl), "<div id=\"panel\"><b>Hello</b></div>")
+	t.Equal(ToHtml(boxEl), #"<div id="panel"><b>Hello</b></div>"#)
 	ScrollIntoView(boxEl)
 
 	let log = box ResizeLog{
@@ -486,9 +486,12 @@ fun TestDomXssEscapingAndRawStyleScript(t: ^testing.Test) {
 	Reset()
 	let p = CreateElement("p")
 	SetAttr(p, "title", "\" onmouseover='alert(1)' <tag>&")
-	SetText(p, "<script>alert('xss' & \"1\")</script>")
+	SetText(p, #"<script>alert('xss' & "1")</script>"#)
 	let html = ToHtml(p)
-	t.Equal(html, "<p title=\"&quot; onmouseover=&#39;alert(1)&#39; &lt;tag&gt;&amp;\">&lt;script&gt;alert(&#39;xss&#39; &amp; &quot;1&quot;)&lt;/script&gt;</p>")
+	t.Equal(
+		html,
+		#"<p title="&quot; onmouseover=&#39;alert(1)&#39; &lt;tag&gt;&amp;">&lt;script&gt;alert(&#39;xss&#39; &amp; &quot;1&quot;)&lt;/script&gt;</p>"#,
+	)
 	t.Equal(InnerHtml(p), "&lt;script&gt;alert(&#39;xss&#39; &amp; &quot;1&quot;)&lt;/script&gt;")
 
 	// Comment breakout prevention
@@ -497,8 +500,8 @@ fun TestDomXssEscapingAndRawStyleScript(t: ^testing.Test) {
 
 	// <style> and <script> preserve valid CSS/JS syntax while neutralizing closing-tag breakout
 	let styleEl = CreateElement("style")
-	SetText(styleEl, ".a > .b { content: \"hi\"; } </STYLE><script>evil()</script>")
-	t.Equal(ToHtml(styleEl), "<style>.a > .b { content: \"hi\"; } <\\/STYLE><script>evil()</script></style>")
+	SetText(styleEl, #".a > .b { content: "hi"; } </STYLE><script>evil()</script>"#)
+	t.Equal(ToHtml(styleEl), #"<style>.a > .b { content: "hi"; } <\/STYLE><script>evil()</script></style>"#)
 
 	let scriptEl = CreateElement("script")
 	SetText(scriptEl, "if (a < b && c > d) { console.log('</script>'); }")

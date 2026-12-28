@@ -1,5 +1,5 @@
 //! Browser DOM backend for `js-none` and `wasm32-none`.
-@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:When(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
 @file:Unsafe
 
 import web.bridge
@@ -310,15 +310,15 @@ pub fun DispatchBrowserEvent(listenerId: I32, targetId: I32, checked: I32, value
 				clientX: clientX
 				clientY: clientY
 				button: button
-				ctrlKey: mods & 1i32 != 0i32
-				shiftKey: mods & 2i32 != 0i32
-				altKey: mods & 4i32 != 0i32
-				metaKey: mods & 8i32 != 0i32
+				ctrlKey: (mods & 1i32) != 0i32
+				shiftKey: (mods & 2i32) != 0i32
+				altKey: (mods & 4i32) != 0i32
+				metaKey: (mods & 8i32) != 0i32
 				pointerId: host_dom_event_int(2i32)
 				pointerType: bridge.PullStringSlot(3i32, host_dom_event_int(4i32))
-				isPrimary: flags & 1i32 == 0i32
-				repeat: flags & 2i32 != 0i32
-				isComposing: flags & 4i32 != 0i32
+				isPrimary: (flags & 1i32) == 0i32
+				repeat: (flags & 2i32) != 0i32
+				isComposing: (flags & 4i32) != 0i32
 			})
 		}
 	}
@@ -334,18 +334,24 @@ fun implDocumentHead() -> NodeId {
 
 fun implGetElementById(id: String) -> ?NodeId {
 	let raw = fixed (id) { host_dom_get_by_id(id.AsPtr(), id.Len() as I32) }
-	if raw <= 0i32 { return .None }
+	if raw <= 0i32 {
+		return .None
+	}
 	.Some(NodeId{ raw: raw })
 }
 
 fun implQuerySelector(selector: String) -> ?NodeId {
 	let id = fixed (selector) { host_dom_query(selector.AsPtr(), selector.Len() as I32) }
-	if id <= 0i32 { return .None }
+	if id <= 0i32 {
+		return .None
+	}
 	.Some(NodeId{ raw: id })
 }
 
 fun implQuerySelectorAll(root: NodeId, selector: String) -> List[NodeId] {
-	let count = fixed (selector) { host_dom_query_all(root.raw, selector.AsPtr(), selector.Len() as I32) }
+	let count = fixed (selector) {
+		host_dom_query_all(root.raw, selector.AsPtr(), selector.Len() as I32)
+	}
 	var out = List[NodeId].New()
 	for i in 0..count as I64 {
 		let id = host_dom_list_get(i as I32)
@@ -412,19 +418,25 @@ fun implClearChildren(parent: NodeId) {
 
 fun implParentNode(node: NodeId) -> ?NodeId {
 	let id = host_dom_parent_node(node.raw)
-	if id <= 0i32 { return .None }
+	if id <= 0i32 {
+		return .None
+	}
 	.Some(NodeId{ raw: id })
 }
 
 fun implFirstChild(node: NodeId) -> ?NodeId {
 	let id = host_dom_first_child(node.raw)
-	if id <= 0i32 { return .None }
+	if id <= 0i32 {
+		return .None
+	}
 	.Some(NodeId{ raw: id })
 }
 
 fun implNextSibling(node: NodeId) -> ?NodeId {
 	let id = host_dom_next_sibling(node.raw)
-	if id <= 0i32 { return .None }
+	if id <= 0i32 {
+		return .None
+	}
 	.Some(NodeId{ raw: id })
 }
 
@@ -458,8 +470,12 @@ fun implSetAttr(node: NodeId, name: String, value: String) {
 }
 
 fun implGetAttr(node: NodeId, name: String) -> ?String {
-	let len = fixed (name) { host_dom_get_attr(node.raw, name.AsPtr(), name.Len() as I32) }
-	if len < 0i32 { return .None }
+	let len = fixed (name) {
+		host_dom_get_attr(node.raw, name.AsPtr(), name.Len() as I32)
+	}
+	if len < 0i32 {
+		return .None
+	}
 	.Some(bridge.PullString(len))
 }
 
@@ -500,8 +516,12 @@ fun implSetStyle(node: NodeId, prop: String, value: String) {
 }
 
 fun implGetStyle(node: NodeId, prop: String) -> ?String {
-	let len = fixed (prop) { host_dom_get_style(node.raw, prop.AsPtr(), prop.Len() as I32) }
-	if len < 0i32 { return .None }
+	let len = fixed (prop) {
+		host_dom_get_style(node.raw, prop.AsPtr(), prop.Len() as I32)
+	}
+	if len < 0i32 {
+		return .None
+	}
 	.Some(bridge.PullString(len))
 }
 
@@ -574,8 +594,16 @@ fun implAnimateOffset(node: NodeId, dx: F64, dy: F64, durationMs: I32) {
 	host_dom_animate_offset(node.raw, dx, dy, durationMs)
 }
 
-fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool, stopPropagation: Bool, handler: (Event) -> Unit) -> EventId {
-	if !node.IsValid() { return EventId.Invalid() }
+fun implListenWithOptions(
+	node: NodeId,
+	eventType: String,
+	preventDefault: Bool,
+	stopPropagation: Bool,
+	handler: (Event) -> Unit,
+) -> EventId {
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
 	let st = EnsureBrowserDom()
 	let id = st.nextEventId
 	st.nextEventId += 1i32
@@ -596,7 +624,9 @@ fun implListenWithOptions(node: NodeId, eventType: String, preventDefault: Bool,
 }
 
 fun implUnlisten(id: EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserDom()
 	if let .Some(entry) = st.listeners.Get(id.raw) {
 		if entry.active {
@@ -662,7 +692,9 @@ fun implGetBoundingRect(node: NodeId) -> Rect {
 }
 
 fun implObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
-	if !node.IsValid() { return EventId.Invalid() }
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
 	let st = EnsureBrowserDom()
 	let id = st.nextResizeId
 	st.nextResizeId += 1i32
@@ -674,7 +706,9 @@ fun implObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
 }
 
 fun implUnobserveResize(id: EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserDom()
 	if let .Some(entry) = st.resizeObservers.Get(id.raw) {
 		if entry.active {
@@ -690,11 +724,12 @@ fun implActiveResizeObserverCount() -> I64 {
 	EnsureBrowserDom().activeResizeCount
 }
 
-fun implDispatchResize(_node: NodeId, _rect: Rect) {
-}
+fun implDispatchResize(_node: NodeId, _rect: Rect) {}
 
 fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
-	if !node.IsValid() { return EventId.Invalid() }
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
 	let st = EnsureBrowserDom()
 	let id = st.nextInterId
 	st.nextInterId += 1i32
@@ -706,7 +741,9 @@ fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
 }
 
 fun implUnobserveIntersection(id: EventId) {
-	if id.raw <= 0i32 { return }
+	if id.raw <= 0i32 {
+		return
+	}
 	let st = EnsureBrowserDom()
 	if let .Some(entry) = st.intersectionObservers.Get(id.raw) {
 		if entry.active {
@@ -722,8 +759,7 @@ fun implActiveIntersectionObserverCount() -> I64 {
 	EnsureBrowserDom().activeInterCount
 }
 
-fun implDispatchIntersection(_node: NodeId, _isIntersecting: Bool, _ratio: F64) {
-}
+fun implDispatchIntersection(_node: NodeId, _isIntersecting: Bool, _ratio: F64) {}
 
 fun implTagName(node: NodeId) -> String {
 	let len = host_dom_tag_name(node.raw)

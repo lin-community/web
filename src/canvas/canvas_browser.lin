@@ -1,5 +1,5 @@
 //! Browser Canvas 2D backend (`js-none` & `wasm32-none`).
-@file:When(BuildTarget.ARCH == .Js || BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)
+@file:When(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding))
 @file:Unsafe
 
 import web.dom
@@ -181,5 +181,4 @@ fun implCommands(_ctx: CanvasCtxId) -> List[String] {
 	List[String].New()
 }
 
-fun implReset() {
-}
+fun implReset() {}

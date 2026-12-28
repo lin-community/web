@@ -66,7 +66,14 @@ pub fun Delete(url: String, cb: (FetchResponse) -> Unit) -> FetchId {
 }
 
 /// Sends an HTTP request with custom headers and an optional timeout in milliseconds (`<= 0` disables timeout).
-pub fun RequestWithHeaders(method: String, url: String, headers: Map[String, String], body: String, timeoutMs: I32, cb: (FetchResponse) -> Unit) -> FetchId {
+pub fun RequestWithHeaders(
+	method: String,
+	url: String,
+	headers: Map[String, String],
+	body: String,
+	timeoutMs: I32,
+	cb: (FetchResponse) -> Unit,
+) -> FetchId {
 	implRequestWithHeaders(method, url, headers, body, timeoutMs, cb)
 }
 
