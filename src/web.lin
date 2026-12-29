@@ -8,7 +8,7 @@ import web.interop
 import web.window
 import web.ws
 
-pub const VERSION: String = "0.1.0"
+pub const VERSION: String = "0.2.3"
 
 /// Returns true when compiled for browser targets (`js-none` or `wasm32-none`).
 pub fun IsBrowserTarget() -> Bool {

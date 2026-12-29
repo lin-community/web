@@ -1,0 +1,46 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestCheckedStagedPullLenBounds(t: ^testing.Test) {
+	// Zero and negative lengths fail closed.
+	match CheckedStagedPullLen(0i32, 0i32) {
+		.Some(_) => t.Fail("len=0 must fail closed")
+		.None => {}
+	}
+	match CheckedStagedPullLen(0i32, -1i32) {
+		.Some(_) => t.Fail("len=-1 must fail closed")
+		.None => {}
+	}
+	match CheckedStagedPullLen(0i32, -2147483648i32) {
+		.Some(_) => t.Fail("len=I32.MIN must fail closed")
+		.None => {}
+	}
+
+	// Oversized and I32.MAX lengths fail closed.
+	match CheckedStagedPullLen(0i32, MAX_STAGED_STRING_BYTES + 1i32) {
+		.Some(_) => t.Fail("len=MAX+1 must fail closed")
+		.None => {}
+	}
+	match CheckedStagedPullLen(0i32, 2147483647i32) {
+		.Some(_) => t.Fail("len=I32.MAX must fail closed")
+		.None => {}
+	}
+
+	// Negative slots fail closed.
+	match CheckedStagedPullLen(-1i32, 16i32) {
+		.Some(_) => t.Fail("negative slot must fail closed")
+		.None => {}
+	}
+
+	// Valid lower and upper boundaries succeed.
+	match CheckedStagedPullLen(0i32, 1i32) {
+		.Some(n) => t.Equal(n, 1, "min valid len")
+		.None => t.Fail("len=1 must succeed")
+	}
+	match CheckedStagedPullLen(3i32, MAX_STAGED_STRING_BYTES) {
+		.Some(n) => t.Equal(n, MAX_STAGED_STRING_BYTES as I64, "max valid len")
+		.None => t.Fail("len=MAX_STAGED_STRING_BYTES must succeed")
+	}
+}

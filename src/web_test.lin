@@ -1,0 +1,10 @@
+@file:When(BuildTarget.IS_TEST)
+
+import std.testing
+
+@Test
+fun TestWebVersionAndReset(t: ^testing.Test) {
+	t.Equal(VERSION, "0.2.3", "VERSION constant must match package version")
+	t.Assert(!IsBrowserTarget(), "native test host is not a browser target")
+	Reset()
+}

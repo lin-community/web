@@ -1,0 +1,21 @@
+//! Bounds validation helpers for the browser host string bridge (`web.bridge`).
+
+/// Maximum single staged host string length accepted by `PullString` / `PullStringSlot` (`16 MiB`).
+const MAX_STAGED_STRING_BYTES: I32 = 16_777_216i32
+
+/// Validates `(slot, len)` for `PullStringSlot`, returning `.Some(byteLen)` only when
+/// `slot >= 0` and `0 < len <= MAX_STAGED_STRING_BYTES`. Fails closed (`.None`) on
+/// negative slots, zero/negative lengths, `I32.MIN`, or oversized/overflowing lengths.
+fun CheckedStagedPullLen(slot: I32, len: I32) -> ?I64 {
+	if slot < 0i32 {
+		return .None
+	}
+	if len <= 0i32 || len > MAX_STAGED_STRING_BYTES {
+		return .None
+	}
+	let n = len as I64
+	if n <= 0 || n > MAX_STAGED_STRING_BYTES as I64 {
+		return .None
+	}
+	.Some(n)
+}

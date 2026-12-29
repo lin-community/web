@@ -14,13 +14,27 @@ pub fun PullString(len: I32) -> String {
 }
 
 /// Pulls UTF-8 bytes staged by the JS host in `slot` into a GC-managed Lin `String`.
+///
+/// Fails closed (returns `""`) when `slot < 0`, `len <= 0`, `len > MAX_STAGED_STRING_BYTES`,
+/// or linear-memory allocation fails.
 pub fun PullStringSlot(slot: I32, len: I32) -> String {
-	if len <= 0i32 {
-		return ""
+	let byteLen = match CheckedStagedPullLen(slot, len) {
+		.Some(n) => n
+		.None => return ""
 	}
-	let ptr = alloc.Alloc[U8](len as I64)
+	// SAFETY: `byteLen` is strictly within `1..MAX_STAGED_STRING_BYTES` (`<= 16 MiB`),
+	// preventing negative, zero, oversized, or integer-overflow allocations.
+	let ptr = match alloc.TryAlloc[U8](byteLen) {
+		.Some(p) => p
+		.None => return ""
+	}
+	// SAFETY: `ptr` is a valid non-null `byteLen`-byte linear memory buffer owned exclusively
+	// by this call, and `len` equals `byteLen as I32`.
 	host_copy_staged(slot, ptr, len)
-	let s = ffi.StringFromBytes(ptr, len as I64)
+	// SAFETY: `host_copy_staged` writes into `[ptr .. ptr + byteLen)` (zero-initialized by `TryAlloc`);
+	// `StringFromBytes` copies the bytes into a GC-managed `String` before `ptr` is freed.
+	let s = ffi.StringFromBytes(ptr, byteLen)
+	// SAFETY: `ptr` came from `alloc.TryAlloc[U8]` above and is freed exactly once.
 	alloc.Free(ptr)
 	s
 }
