@@ -1,6 +1,8 @@
 # web (`lin-community/web`)
 
-Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev). This local version has been verified with Lin `0.19.2`.
+English | [简体中文](README.zh-CN.md)
+
+Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev). Requires **Lin `>=0.22.0`** (version `0.2.2`, migrated to `core.alloc`).
 
 ## Architecture
 
@@ -37,9 +39,11 @@ Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for
 
 ### Installation
 
+Requires **Lin `>=0.22.0`**.
+
 ```toml
 [dependencies]
-web = { git = "https://github.com/lin-community/web" }
+"lin-community/web" = "0.2.2"
 ```
 
 ### Native Headless Testing & SSR
@@ -94,12 +98,19 @@ For a static page without an inline script, place both bridge modules together a
 <script type="module" src="./bridge/lin-mount.mjs" data-lin-module="./dist/app.mjs" data-lin-entry="Mount"></script>
 ```
 
+## Recent Highlights (`0.2.2`)
+
+- Migrated to **Lin `>=0.22.0`** and `core.alloc`.
+- Optimized headless DOM list mutations and chunked HTML escaping in `src/dom/dom_headless.lin`.
+- Added headless DOM/SSR benchmarks (`src/dom/web_bench_test.lin`: `BenchDomBuildAndSsr200`, `BenchDomSsrSerialize500`, `BenchDomSsrEscapeHeavy`, `BenchDomReorderChildren200`).
+
 ## Development
 
 ```powershell
 lin fmt --check
 lin check --deny-warnings
 lin test --no-cache
+lin bench . --samples 5 --time 200ms
 lin build --target js-none -o .lin/web.mjs
 lin build --target wasm32-none -o .lin/web.wasm
 ```
