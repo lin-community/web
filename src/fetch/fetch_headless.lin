@@ -13,6 +13,7 @@ struct FetchState {
 	activeCount: I64
 }
 
+// SAFETY: Single-threaded web host/headless state singleton initialized lazily via Ensure*().
 unsafe var gFetch: ?^FetchState = .None
 
 fun EnsureFetch() -> ^FetchState {

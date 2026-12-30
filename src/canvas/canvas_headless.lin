@@ -15,6 +15,7 @@ struct CanvasState {
 	ctxs: Map[I32, ^MockCanvasCtx]
 }
 
+// SAFETY: Single-threaded web host/headless state singleton initialized lazily via Ensure*().
 unsafe var gCanvas: ?^CanvasState = .None
 
 fun EnsureCanvas() -> ^CanvasState {

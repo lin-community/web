@@ -6,6 +6,7 @@ struct InteropState {
 	mocks: Map[String, (String) -> String]
 }
 
+// SAFETY: Single-threaded web host/headless state singleton initialized lazily via Ensure*().
 unsafe var gInterop: ?^InteropState = .None
 
 fun EnsureInterop() -> ^InteropState {

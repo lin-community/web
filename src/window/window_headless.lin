@@ -68,6 +68,7 @@ struct WindowState {
 	logs: List[String]
 }
 
+// SAFETY: Single-threaded web host/headless state singleton initialized lazily via Ensure*().
 unsafe var gWin: ?^WindowState = .None
 
 fun EnsureWin() -> ^WindowState {

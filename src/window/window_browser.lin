@@ -167,6 +167,7 @@ struct BrowserWinState {
 	activeMedia: I64
 }
 
+// SAFETY: Single-threaded web host/headless state singleton initialized lazily via Ensure*().
 unsafe var gBrowserWin: ?^BrowserWinState = .None
 
 fun EnsureBrowserWin() -> ^BrowserWinState {

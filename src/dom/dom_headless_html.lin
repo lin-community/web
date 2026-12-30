@@ -1,0 +1,530 @@
+//! Headless DOM HTML serialization, observers, and selector queries.
+@file:When(!(BuildTarget.ARCH == .Js || (BuildTarget.ARCH == .Wasm32 && BuildTarget.OS == .Freestanding)))
+@file:Unsafe
+
+import std.strings
+
+fun EscapeHtmlChunked(s: String, var sb: StringBuilder) {
+	let n = s.Len()
+	if n == 0 {
+		return
+	}
+	let bs = s.Bytes()
+	var segStart: I64 = 0
+	var i: I64 = 0
+	for i < n {
+		let b = bs[i]
+		if b == 38u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
+			sb.Append("&amp;")
+			segStart = i + 1
+		} else if b == 60u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
+			sb.Append("&lt;")
+			segStart = i + 1
+		} else if b == 62u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
+			sb.Append("&gt;")
+			segStart = i + 1
+		} else if b == 34u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
+			sb.Append("&quot;")
+			segStart = i + 1
+		} else if b == 39u8 {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
+			sb.Append("&#39;")
+			segStart = i + 1
+		}
+		i += 1
+	}
+	if segStart == 0 {
+		sb.Append(s)
+	} else if segStart < n {
+		sb.Append(s.Slice(segStart, n))
+	}
+}
+
+fun EscapeHtmlText(s: String, var sb: StringBuilder) {
+	EscapeHtmlChunked(s, var sb)
+}
+
+fun EscapeHtmlAttr(s: String, var sb: StringBuilder) {
+	EscapeHtmlChunked(s, var sb)
+}
+
+fun EscapeRawText(s: String, closingTag: String, var sb: StringBuilder) {
+	let lower = s.ToAsciiLower()
+	let needle = "</" + closingTag
+	if lower.IndexOf(needle) == .None {
+		sb.Append(s)
+		return
+	}
+	let n = s.Len()
+	let m = needle.Len()
+	var i = 0
+	var segStart = 0
+	for i < n {
+		if n - i >= m && lower.Slice(i, i + m) == needle {
+			if i > segStart {
+				sb.Append(s.Slice(segStart, i))
+			}
+			sb.Append("<\\/")
+			i += 2
+			segStart = i
+		} else {
+			i += 1
+		}
+	}
+	if segStart < n {
+		sb.Append(s.Slice(segStart, n))
+	}
+}
+
+fun EscapeCommentText(s: String, var sb: StringBuilder) {
+	if s.IndexOf("-->") == .None {
+		sb.Append(s)
+		return
+	}
+	sb.Append(s.Replace("-->", "--&gt;"))
+}
+
+fun IsVoidTag(tag: String) -> Bool {
+	tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" ||
+		tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" ||
+		tag == "param" || tag == "source" || tag == "track" || tag == "wbr"
+}
+
+fun FormatStyle(n: ^DomNode) -> String {
+	var sb = StringBuilder.New()
+	for i in 0..n.styleOrder.Len() {
+		if let .Some(prop) = n.styleOrder.Get(i) {
+			if let .Some(val) = n.styles.Get(prop) {
+				if sb.Len() > 0 {
+					sb.Append("; ")
+				}
+				sb.Append(prop)
+				sb.Append(": ")
+				sb.Append(val)
+			}
+		}
+	}
+	sb.Build()
+}
+
+fun SerializeNode(st: ^DomState, n: ^DomNode, var sb: StringBuilder) {
+	match n.kind {
+		.Text => EscapeHtmlText(n.text, var sb)
+		.Comment => {
+			sb.Append("<!--")
+			EscapeCommentText(n.text, var sb)
+			sb.Append("-->")
+		}
+		.Fragment => {
+			for i in 0..n.children.Len() {
+				if let .Some(cid) = n.children.Get(i) {
+					if let .Some(c) = st.nodes.Get(cid) {
+						SerializeNode(st, c, var sb)
+					}
+				}
+			}
+		}
+		.Element => {
+			sb.Append("<")
+			sb.Append(n.tag)
+			if n.classes.Len() > 0 {
+				sb.Append(" class=\"")
+				EscapeHtmlAttr(JoinClasses(n.classes), var sb)
+				sb.Append("\"")
+			}
+			if n.styleOrder.Len() > 0 {
+				sb.Append(" style=\"")
+				EscapeHtmlAttr(FormatStyle(n), var sb)
+				sb.Append("\"")
+			}
+			for i in 0..n.attrOrder.Len() {
+				if let .Some(k) = n.attrOrder.Get(i) {
+					if k == "checked" || k == "disabled" || k == "value" {
+						continue
+					}
+					if let .Some(v) = n.attrs.Get(k) {
+						sb.Append(" ")
+						sb.Append(k)
+						sb.Append("=\"")
+						EscapeHtmlAttr(v, var sb)
+						sb.Append("\"")
+					}
+				}
+			}
+			if n.hasValue && n.tag != "textarea" {
+				sb.Append(" value=\"")
+				EscapeHtmlAttr(n.value, var sb)
+				sb.Append("\"")
+			}
+			if n.checked {
+				sb.Append(" checked")
+			}
+			if n.disabled {
+				sb.Append(" disabled")
+			}
+			sb.Append(">")
+			if IsVoidTag(n.tag) {
+				return
+			}
+			if n.tag == "textarea" && n.hasValue && n.children.Len() == 0 {
+				EscapeHtmlText(n.value, var sb)
+			} else if n.hasRawInnerHtml && n.children.Len() == 0 {
+				sb.Append(n.rawInnerHtml)
+			} else if n.tag == "style" || n.tag == "script" {
+				for i in 0..n.children.Len() {
+					if let .Some(cid) = n.children.Get(i) {
+						if let .Some(c) = st.nodes.Get(cid) {
+							match c.kind {
+								.Text => EscapeRawText(c.text, n.tag, var sb)
+								_ => SerializeNode(st, c, var sb)
+							}
+						}
+					}
+				}
+			} else {
+				for i in 0..n.children.Len() {
+					if let .Some(cid) = n.children.Get(i) {
+						if let .Some(c) = st.nodes.Get(cid) {
+							SerializeNode(st, c, var sb)
+						}
+					}
+				}
+			}
+			sb.Append("</")
+			sb.Append(n.tag)
+			sb.Append(">")
+		}
+	}
+}
+
+fun implToHtml(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return ""
+	}
+	var sb = StringBuilder.WithCapacity(256)
+	SerializeNode(st, n, var sb)
+	sb.Build()
+}
+
+fun implInnerHtml(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return ""
+	}
+	if n.hasRawInnerHtml && n.children.Len() == 0 {
+		return n.rawInnerHtml
+	}
+	var sb = StringBuilder.WithCapacity(256)
+	for i in 0..n.children.Len() {
+		if let .Some(cid) = n.children.Get(i) {
+			if let .Some(c) = st.nodes.Get(cid) {
+				if n.tag == "style" || n.tag == "script" {
+					match c.kind {
+						.Text => EscapeRawText(c.text, n.tag, var sb)
+						_ => SerializeNode(st, c, var sb)
+					}
+				} else {
+					SerializeNode(st, c, var sb)
+				}
+			}
+		}
+	}
+	sb.Build()
+}
+
+fun implSetInnerHtml(node: NodeId, html: String) {
+	let st = EnsureDom()
+	implClearChildren(node)
+	if let .Some(n) = GetNode(st, node) {
+		n.rawInnerHtml = html
+		n.hasRawInnerHtml = true
+	}
+}
+
+fun implScrollIntoView(_node: NodeId) {}
+
+fun implScrollTo(_node: NodeId, _x: F64, _y: F64) {}
+
+fun implGetBoundingRect(node: NodeId) -> Rect {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.rect
+	}
+	Rect{
+		x: 0.0
+		y: 0.0
+		width: 0.0
+		height: 0.0
+	}
+}
+
+fun implObserveResize(node: NodeId, cb: (Rect) -> Unit) -> EventId {
+	let st = EnsureDom()
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
+	let id = st.nextResizeId
+	st.nextResizeId += 1i32
+	let entry = box ResizeObserverEntry{
+		id: id
+		nodeId: node.raw
+		cb: cb
+		active: true
+	}
+	st.resizeObservers.Set(id, entry)
+	st.activeResizeCount += 1
+	EventId{ raw: id }
+}
+
+fun implUnobserveResize(id: EventId) {
+	let st = EnsureDom()
+	if id.raw <= 0i32 {
+		return
+	}
+	if let .Some(entry) = st.resizeObservers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeResizeCount -= 1
+		}
+		_ = st.resizeObservers.Delete(id.raw)
+	}
+}
+
+fun implActiveResizeObserverCount() -> I64 {
+	EnsureDom().activeResizeCount
+}
+
+fun implDispatchResize(node: NodeId, rect: Rect) {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		n.rect = rect
+	}
+	var ids = List[I32].New()
+	let keys = st.resizeObservers.Keys()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.resizeObservers.Get(k) {
+				if entry.active && entry.nodeId == node.raw {
+					ids.Push(k)
+				}
+			}
+		}
+	}
+	ids.Sort()
+	for i in 0..ids.Len() {
+		if let .Some(k) = ids.Get(i) {
+			if let .Some(entry) = st.resizeObservers.Get(k) {
+				if entry.active {
+					let f = entry.cb
+					f(rect)
+				}
+			}
+		}
+	}
+}
+
+fun implObserveIntersection(node: NodeId, cb: (Bool, F64) -> Unit) -> EventId {
+	let st = EnsureDom()
+	if !node.IsValid() {
+		return EventId.Invalid()
+	}
+	let id = st.nextInterId
+	st.nextInterId += 1i32
+	let entry = box IntersectionObserverEntry{
+		id: id
+		nodeId: node.raw
+		cb: cb
+		active: true
+	}
+	st.intersectionObservers.Set(id, entry)
+	st.activeInterCount += 1
+	EventId{ raw: id }
+}
+
+fun implUnobserveIntersection(id: EventId) {
+	let st = EnsureDom()
+	if id.raw <= 0i32 {
+		return
+	}
+	if let .Some(entry) = st.intersectionObservers.Get(id.raw) {
+		if entry.active {
+			entry.active = false
+			st.activeInterCount -= 1
+		}
+		_ = st.intersectionObservers.Delete(id.raw)
+	}
+}
+
+fun implActiveIntersectionObserverCount() -> I64 {
+	EnsureDom().activeInterCount
+}
+
+fun implDispatchIntersection(node: NodeId, isIntersecting: Bool, ratio: F64) {
+	let st = EnsureDom()
+	var ids = List[I32].New()
+	let keys = st.intersectionObservers.Keys()
+	for i in 0..keys.Len() {
+		if let .Some(k) = keys.Get(i) {
+			if let .Some(entry) = st.intersectionObservers.Get(k) {
+				if entry.active && entry.nodeId == node.raw {
+					ids.Push(k)
+				}
+			}
+		}
+	}
+	ids.Sort()
+	for i in 0..ids.Len() {
+		if let .Some(k) = ids.Get(i) {
+			if let .Some(entry) = st.intersectionObservers.Get(k) {
+				if entry.active {
+					let f = entry.cb
+					f(isIntersecting, ratio)
+				}
+			}
+		}
+	}
+}
+
+fun implTagName(node: NodeId) -> String {
+	let st = EnsureDom()
+	if let .Some(n) = GetNode(st, node) {
+		return n.tag
+	}
+	""
+}
+
+fun implNodeKind(node: NodeId) -> String {
+	let st = EnsureDom()
+	let n = match GetNode(st, node) {
+		.Some(v) => v
+		.None => return "invalid"
+	}
+	match n.kind {
+		.Element => "element"
+		.Text => "text"
+		.Comment => "comment"
+		.Fragment => "fragment"
+	}
+}
+
+fun MatchesAttrPart(n: ^DomNode, attrExpr: String) -> Bool {
+	let eqIdx = match attrExpr.IndexOf("=") {
+		.Some(idx) => idx
+		.None => return n.attrs.Has(attrExpr) || (attrExpr == "checked" && n.checked) || (attrExpr == "disabled" && n.disabled)
+	}
+	let name = attrExpr.Slice(0, eqIdx).Trim()
+	var val = attrExpr.Slice(eqIdx + 1, attrExpr.Len()).Trim()
+	if val.Len() >= 2 {
+		let first = val.ByteAt(0)
+		let last = val.ByteAt(val.Len() - 1)
+		if (first == 34u8 && last == 34u8) || (first == 39u8 && last == 39u8) {
+			val = val.Slice(1, val.Len() - 1)
+		}
+	}
+	if name == "class" {
+		return JoinClasses(n.classes) == val
+	}
+	if name == "value" {
+		return n.value == val
+	}
+	match n.attrs.Get(name) {
+		.Some(actual) => actual == val
+		.None => false
+	}
+}
+
+fun MatchesSimpleSelector(n: ^DomNode, sel: String) -> Bool {
+	match n.kind {
+		.Element => {}
+		_ => return false
+	}
+	let s = sel.Trim()
+	if s == "" {
+		return false
+	}
+	if s == "*" {
+		return true
+	}
+	if s.StartsWith("#") {
+		let idVal = s.Slice(1, s.Len())
+		return match n.attrs.Get("id") {
+			.Some(v) => v == idVal
+			.None => false
+		}
+	}
+	if s.StartsWith(".") {
+		return ListContainsString(n.classes, s.Slice(1, s.Len()))
+	}
+	if let .Some(bracketIdx) = s.IndexOf("[") {
+		if s.EndsWith("]") {
+			let prefix = s.Slice(0, bracketIdx)
+			let attrExpr = s.Slice(bracketIdx + 1, s.Len() - 1)
+			if prefix != "" && !MatchesSimpleSelector(n, prefix) {
+				return false
+			}
+			return MatchesAttrPart(n, attrExpr)
+		}
+	}
+	if let .Some(dotIdx) = s.IndexOf(".") {
+		if dotIdx > 0 {
+			let tagPart = s.Slice(0, dotIdx).ToAsciiLower()
+			let classPart = s.Slice(dotIdx + 1, s.Len())
+			return n.tag == tagPart && ListContainsString(n.classes, classPart)
+		}
+	}
+	n.tag == s.ToAsciiLower()
+}
+
+fun CollectQuery(st: ^DomState, n: ^DomNode, sel: String, var out: List[NodeId]) {
+	for i in 0..n.children.Len() {
+		if let .Some(cid) = n.children.Get(i) {
+			if let .Some(c) = st.nodes.Get(cid) {
+				if MatchesSimpleSelector(c, sel) {
+					out.Push(NodeId{ raw: cid })
+				}
+				CollectQuery(st, c, sel, var out)
+			}
+		}
+	}
+}
+
+fun implQuerySelector(selector: String) -> ?NodeId {
+	let st = EnsureDom()
+	let s = selector.Trim()
+	if s == "body" {
+		return .Some(NodeId{ raw: st.bodyId })
+	}
+	let matches = implQuerySelectorAll(NodeId{ raw: st.bodyId }, s)
+	matches.Get(0)
+}
+
+fun implQuerySelectorAll(root: NodeId, selector: String) -> List[NodeId] {
+	let st = EnsureDom()
+	var out = List[NodeId].New()
+	if let .Some(n) = GetNode(st, root) {
+		CollectQuery(st, n, selector, var out)
+	}
+	out
+}
+
+fun implReset() {
+	gDom = .None
+	_ = EnsureDom()
+}

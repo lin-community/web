@@ -21,6 +21,10 @@ jobs:
         os: [ubuntu-latest, windows-latest]
 
     steps:
+      - name: Enforce LF on Windows checkout
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
 
       - name: Install Lin (Unix)
@@ -42,11 +46,30 @@ jobs:
       - name: Verify Lin version
         run: lin --version
 
+      - name: File length gate (<=600L)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bad=0
+          while IFS= read -r -d '' f; do
+            n=$(wc -l < "$f")
+            if [ "$n" -gt 600 ]; then
+              echo "::error file=$f::File has $n lines (limit: 600)"
+              bad=1
+            fi
+          done < <(find . -name '*.lin' -not -path './.lin/*' -print0)
+          exit "$bad"
+
       - name: Format check
         run: lin fmt --check
 
       - name: Type check
         run: lin check --deny-warnings
+
+      - name: WASI check
+        if: runner.os == 'Linux'
+        run: lin check --target wasm32-wasi --deny-warnings .
 
       - name: Run tests (Unix)
         if: runner.os != 'Windows'

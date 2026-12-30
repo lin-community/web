@@ -27,6 +27,7 @@ struct AudioState {
 	activeCtxCount: I64
 }
 
+// SAFETY: Single-threaded web host/headless state singleton initialized lazily via Ensure*().
 unsafe var gAudio: ?^AudioState = .None
 
 fun EnsureAudio() -> ^AudioState {
