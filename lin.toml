@@ -1,6 +1,6 @@
 [package]
 name = "web"
-version = "0.2.3"
+version = "0.2.4"
 lin = ">=0.22.0-rc.1"
 entry = "src"
 description = "Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for Lin."
