@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-面向 [Lin](https://linlang.dev) 的零依赖浏览器 Web API 绑定与原生无头 DOM/SSR 运行时。最低要求 **Lin `>=0.22.0`**（当前版本 `0.2.2`，已迁移至 `core.alloc`）。
+面向 [Lin](https://linlang.dev) 的零依赖浏览器 Web API 绑定与原生无头 DOM/SSR 运行时。最低要求 **Lin `>=0.22.0`**（当前版本 `0.2.6`，已迁移至 `core.alloc`）。
 
 ## 架构
 
@@ -43,7 +43,7 @@
 
 ```toml
 [dependencies]
-"lin-community/web" = "0.2.2"
+"lin-community/web" = "^0.2.6"
 ```
 
 ### 原生无头测试与 SSR

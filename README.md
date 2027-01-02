@@ -2,7 +2,7 @@
 
 English | [简体中文](README.zh-CN.md)
 
-Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev). Requires **Lin `>=0.22.0`** (version `0.2.2`, migrated to `core.alloc`).
+Zero-dependency browser Web API bindings and native headless DOM/SSR runtime for [Lin](https://linlang.dev). Requires **Lin `>=0.22.0`** (version `0.2.6`, migrated to `core.alloc`).
 
 ## Architecture
 
@@ -43,7 +43,7 @@ Requires **Lin `>=0.22.0`**.
 
 ```toml
 [dependencies]
-"lin-community/web" = "0.2.2"
+"lin-community/web" = "^0.2.6"
 ```
 
 ### Native Headless Testing & SSR

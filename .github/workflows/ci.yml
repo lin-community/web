@@ -65,7 +65,7 @@ jobs:
         run: lin fmt --check
 
       - name: Type check
-        run: lin check --deny-warnings
+        run: lin check --deny-warnings --include-tests .
 
       - name: WASI check
         if: runner.os == 'Linux'
@@ -74,12 +74,23 @@ jobs:
       - name: Run tests (Unix)
         if: runner.os != 'Windows'
         shell: bash
-        run: '"$HOME/.lin/bin/lin" test'
+        run: '"$HOME/.lin/bin/lin" test --no-cache .'
+
+      - name: Run optimized tests
+        run: lin test --no-cache --opt speed .
+
+      - name: Race tests
+        if: runner.os == 'Linux'
+        run: lin test --no-cache --race .
+
+      - name: UBSan tests
+        if: runner.os == 'Linux'
+        run: lin test --no-cache --ubsan .
 
       - name: Run tests (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: lin test
+        run: lin test --no-cache .
 
       - name: Build (js-none)
         run: lin build --target js-none -o .lin/web.mjs
